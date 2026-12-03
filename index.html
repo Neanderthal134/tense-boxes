@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tense Boxes</title>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;600;700&family=Playfair+Display:ital,wght@0,600;1,400&display=swap" rel="stylesheet">
+<script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
 <style>
   :root {
     --bg-color: #EDE8E0;
@@ -232,20 +233,22 @@
     <div id="loginTeacher" class="login-form">
       <div>
         <label>Room Code</label>
-        <input type="text" id="teacherRoomCode" placeholder="e.g. A1B2" maxlength="6" style="text-transform:uppercase;">
+        <input type="text" id="teacherRoomCode" placeholder="e.g. A1B2" maxlength="12" style="text-transform:uppercase;">
       </div>
+      <div id="teacherStatus" class="hint hidden" style="color:var(--accent-green);font-weight:bold;"></div>
       <button onclick="joinAsTeacher()" style="margin-top:10px;">Open Room →</button>
     </div>
 
     <div id="loginStudent" class="login-form hidden">
       <div>
         <label>Room Code</label>
-        <input type="text" id="studentRoomCode" placeholder="Ask your teacher for the code" maxlength="6" style="text-transform:uppercase;">
+        <input type="text" id="studentRoomCode" placeholder="Ask your teacher for the code" maxlength="12" style="text-transform:uppercase;">
       </div>
       <div>
         <label>Your Name</label>
         <input type="text" id="studentName" placeholder="e.g. Alice">
       </div>
+      <div id="studentStatus" class="hint hidden" style="color:var(--accent-red);font-weight:bold;"></div>
       <button onclick="joinAsStudent()" style="margin-top:10px;">Join Room →</button>
     </div>
   </div>
@@ -255,7 +258,10 @@
 <div class="panel hidden" id="teacherView">
   <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px;">
     <h2 style="margin:0;font-size:1.2rem;font-family:'Playfair Display',serif;">Teacher Dashboard (Room: <span id="displayRoomCode" style="color:var(--primary)"></span>)</h2>
-    <button class="ghost" onclick="leaveRoom()">Leave Room</button>
+    <div>
+      <button class="bad" onclick="resetRound()" style="margin-right:10px;">New Round</button>
+      <button class="ghost" onclick="leaveRoom()">Leave Room</button>
+    </div>
   </div>
 
   <h2 style="margin-top:0;font-size:1.1rem;font-family:'Playfair Display',serif;">1 · Choose a topic</h2>
@@ -652,17 +658,12 @@ function getPP(verb){
   return irr ? irr[1] : addEd(verb.toLowerCase());
 }
 
-/* 辅助函数：判断主语是否为复数，以便正确匹配 is/are, has/have 等 */
 function checkPlural(subject) {
   const s = subject.toLowerCase().trim();
-  // 简单的复数判断规则：以 s 结尾且不是特定单数词（如 species, glass, gas 等）
-  if (s.endsWith('s') && !s.endsWith('ss') && !s.endsWith('us') && !s.endsWith('is') && !s.endsWith('species')) {
-    return true;
-  }
+  if (s.endsWith('s') && !s.endsWith('ss') && !s.endsWith('us') && !s.endsWith('is') && !s.endsWith('species')) return true;
   return false;
 }
 
-/* 主动语态变位，接受 plural 参数 */
 function conjugateActive(verb, tenseKey, plural){
   const v = verb.toLowerCase().trim();
   const irr = IRREGULAR[v];
@@ -686,7 +687,6 @@ function conjugateActive(verb, tenseKey, plural){
   }
 }
 
-/* 被动语态变位，接受 plural 参数 */
 function conjugatePassive(verb, tenseKey, plural){
   const pp = getPP(verb);
   switch(tenseKey){
@@ -702,14 +702,11 @@ function conjugatePassive(verb, tenseKey, plural){
   }
 }
 
-/* 核心生成函数：返回包含所有可能正确答案的数组 */
 function getCorrectVerbForms(verb, tenseKey, isPassive, plural) {
   const v = verb.toLowerCase().trim();
   const pp = getPP(verb);
   const ans = [];
-  
   if (tenseKey === 'simpleFuture') {
-    // 扩充 be going to 结构
     if (!isPassive) {
       ans.push('will ' + v);
       ans.push((plural ? 'are' : 'is') + ' going to ' + v);
@@ -718,12 +715,8 @@ function getCorrectVerbForms(verb, tenseKey, isPassive, plural) {
       ans.push((plural ? 'are' : 'is') + ' going to be ' + pp);
     }
   } else {
-    // 其他时态沿用原逻辑
-    if (!isPassive) {
-      ans.push(conjugateActive(v, tenseKey, plural));
-    } else {
-      ans.push(conjugatePassive(v, tenseKey, plural));
-    }
+    if (!isPassive) ans.push(conjugateActive(v, tenseKey, plural));
+    else ans.push(conjugatePassive(v, tenseKey, plural));
   }
   return ans;
 }
@@ -748,16 +741,17 @@ function getVerbPool(topic, difficulty){
 }
 
 /* ================== 状态管理 ================== */
-const STORE_KEY = 'scienceTenseApp_room_v4';
-
+// 这里的数据只存在于老师端（Host），其他端通过 PeerJS 接收同步
 let session = { role: null, room: null, name: null };
 let app = { roomCode: '', topic: 'Physics', difficulty: 1, allowPassive: false, verb: '', boxes: [], generated: false, timeLimit: 10, endTime: 0 };
 let currentView = 'landing';
 let firingBoxes = new Set();
 let timerInterval = null;
 
-function saveState(){ try { localStorage.setItem(STORE_KEY, JSON.stringify(app)); } catch(e){} }
-function loadState(){ try { const s = localStorage.getItem(STORE_KEY); return s ? JSON.parse(s) : null; } catch(e){ return null; } }
+// PeerJS 相关变量
+let peer = null;
+let connections = []; // 老师端保存所有学生的连接
+let conn = null; // 学生端保存与老师的连接
 
 function switchRole(role) {
   document.getElementById('tabTeacher').classList.toggle('active', role === 'teacher');
@@ -766,112 +760,101 @@ function switchRole(role) {
   document.getElementById('loginStudent').classList.toggle('hidden', role !== 'student');
 }
 
+// 转换房间号，支持中文等
+function makeSafeId(input) {
+  const clean = input.trim().toLowerCase();
+  return "tensebox_" + Array.from(clean).map(c => c.charCodeAt(0).toString(16).padStart(4, '0')).join('');
+}
+
+// ====== 老师端 ======
 function joinAsTeacher() {
   const code = document.getElementById('teacherRoomCode').value.trim().toUpperCase();
   if (!code) { alert('Please enter a Room Code.'); return; }
   
-  const saved = loadState();
-  if (!saved || saved.roomCode !== code) {
+  const safeId = makeSafeId(code);
+  const status = document.getElementById('teacherStatus');
+  status.classList.remove('hidden');
+  status.textContent = "Connecting to server...";
+  status.style.color = "var(--primary)";
+
+  // 初始化 PeerJS (作为 Host)
+  peer = new Peer(safeId);
+
+  peer.on('open', () => {
+    status.textContent = "Room Open!";
+    status.style.color = "var(--accent-green)";
+
+    session = { role: 'teacher', room: code, name: 'Teacher' };
     app = { roomCode: code, topic: 'Physics', difficulty: 1, allowPassive: false, verb: '', boxes: [], generated: false, timeLimit: 10, endTime: 0 };
-    saveState();
-  } else {
-    app = saved;
-  }
-  
-  session = { role: 'teacher', room: code, name: 'Teacher' };
-  document.getElementById('displayRoomCode').textContent = code;
-  document.getElementById('landingView').classList.add('hidden');
-  document.getElementById('teacherView').classList.remove('hidden');
-  document.getElementById('teacherReviewPanel').classList.remove('hidden');
-  
-  initTeacherView();
+    
+    document.getElementById('displayRoomCode').textContent = code;
+    document.getElementById('landingView').classList.add('hidden');
+    document.getElementById('teacherView').classList.remove('hidden');
+    document.getElementById('teacherReviewPanel').classList.remove('hidden');
+    
+    initTeacherView();
+    renderTeacherReview();
+  });
+
+  peer.on('error', (err) => {
+    status.textContent = "❌ Room name already taken or error: " + err.type;
+    status.style.color = "var(--accent-red)";
+    peer.destroy();
+  });
+
+  // 当学生连进来时
+  peer.on('connection', (c) => {
+    connections.push(c);
+    
+    // 一连接就把当前状态广播给他
+    c.on('open', () => {
+      c.send({ type: 'SYNC_STATE', data: app });
+    });
+
+    // 接收学生发来的操作
+    c.on('data', (data) => {
+      if (data.type === 'CLAIM_BOX') {
+        const box = app.boxes[data.boxIndex];
+        if (!box.student.owner) {
+          box.student.owner = data.student;
+          box.opened = true;
+          broadcastState();
+        }
+      } else if (data.type === 'SUBMIT_STAGE1') {
+        const box = app.boxes[data.boxIndex];
+        box.student.verbInput = data.val;
+        box.student.verbOk = box.correctVerbForms.some(ans => norm(data.val) === norm(ans));
+        box.student.stage1Error = !box.student.verbOk;
+        if (!box.student.verbOk && data.val) box.student.verbHistory.push({ input: data.val });
+        broadcastState();
+      } else if (data.type === 'SUBMIT_STAGE2') {
+        const box = app.boxes[data.boxIndex];
+        box.student.cueOk = data.cue === box.correctCue;
+        box.student.cueSelected = data.cue;
+        box.student.stage2Error = !box.student.cueOk;
+        if (!box.student.cueOk) box.student.cueHistory.push({ cue: data.cue });
+        broadcastState();
+      } else if (data.type === 'SUBMIT_STAGE3') {
+        const box = app.boxes[data.boxIndex];
+        box.student.sentence = data.text;
+        box.student.sentenceSubmitted = true;
+        box.student.teacherVerdict = null;
+        broadcastState();
+      }
+    });
+
+    c.on('close', () => {
+      connections = connections.filter(conn => conn !== c);
+    });
+  });
+}
+
+// 广播状态给所有人
+function broadcastState() {
+  connections.forEach(c => {
+    if (c.open) c.send({ type: 'SYNC_STATE', data: app });
+  });
   renderTeacherReview();
-}
-
-function joinAsStudent() {
-  const code = document.getElementById('studentRoomCode').value.trim().toUpperCase();
-  const name = document.getElementById('studentName').value.trim();
-  if (!code || !name) { alert('Please enter both Room Code and your Name.'); return; }
-  
-  const saved = loadState();
-  if (!saved || saved.roomCode !== code) {
-    alert('Room not found. Make sure your teacher has generated a round with this code.');
-    return;
-  }
-  
-  app = saved;
-  session = { role: 'student', room: code, name: name };
-  
-  document.getElementById('displayStudentName').textContent = name;
-  document.getElementById('landingView').classList.add('hidden');
-  document.getElementById('studentView').classList.remove('hidden');
-  
-  renderStudent();
-  startTimerLoop();
-}
-
-function leaveRoom() {
-  session = { role: null, room: null, name: null };
-  if (timerInterval) { clearInterval(timerInterval); timerInterval = null; }
-  document.getElementById('timerDisplay').classList.add('hidden');
-  document.getElementById('teacherView').classList.add('hidden');
-  document.getElementById('teacherReviewPanel').classList.add('hidden');
-  document.getElementById('studentView').classList.add('hidden');
-  document.getElementById('landingView').classList.remove('hidden');
-}
-
-/* === Timer Logic === */
-function updateTimerUI() {
-  const disp = document.getElementById('timerDisplay');
-  const text = document.getElementById('timerText');
-  
-  if (!app.generated || !app.endTime) {
-    disp.classList.add('hidden');
-    if (timerInterval) { clearInterval(timerInterval); timerInterval = null; }
-    return;
-  }
-
-  const remaining = Math.max(0, Math.floor((app.endTime - Date.now()) / 1000));
-  
-  if (remaining <= 0) {
-    disp.classList.add('hidden');
-    if (timerInterval) { clearInterval(timerInterval); timerInterval = null; }
-    return;
-  }
-
-  disp.classList.remove('hidden');
-  if (remaining <= 60) disp.classList.add('warning');
-  else disp.classList.remove('warning');
-
-  const m = Math.floor(remaining / 60).toString().padStart(2, '0');
-  const s = (remaining % 60).toString().padStart(2, '0');
-  text.textContent = `${m}:${s}`;
-}
-
-function startTimerLoop() {
-  if (timerInterval) clearInterval(timerInterval);
-  updateTimerUI();
-  timerInterval = setInterval(updateTimerUI, 1000);
-}
-
-/* === Teacher Controls === */
-function initTeacherView() {
-  const sel = document.getElementById('topicSelect');
-  sel.innerHTML = TOPICS.map(t => '<option value="' + t + '">' + t + '</option>').join('');
-  sel.value = app.topic || 'Physics';
-  document.getElementById('topicResult').textContent = app.topic || 'Physics';
-  renderWheelLabels();
-
-  if (typeof app.difficulty !== 'number') app.difficulty = 1;
-  if (typeof app.allowPassive !== 'boolean') app.allowPassive = false;
-  document.querySelectorAll('.diff-pill').forEach(b => b.classList.toggle('active', parseInt(b.dataset.d,10) === app.difficulty));
-  document.getElementById('passiveToggle').checked = app.allowPassive;
-  updatePoolInfo();
-
-  if (app.verb) {
-    document.getElementById('verbInput').value = app.verb;
-    document.getElementById('slot').textContent = app.verb;
-  }
 }
 
 function renderWheelLabels(){
@@ -902,24 +885,20 @@ function spinWheel(){
     document.getElementById('topicResult').textContent = app.topic;
     document.getElementById('topicSelect').value = app.topic;
     updatePoolInfo();
-    saveState();
   }, 4300);
 }
 function setTopic(t){
   app.topic = t;
   document.getElementById('topicResult').textContent = t;
   updatePoolInfo();
-  saveState();
 }
 function setDifficulty(d){
   app.difficulty = d;
   document.querySelectorAll('.diff-pill').forEach(b => b.classList.toggle('active', parseInt(b.dataset.d,10) === d));
   updatePoolInfo();
-  saveState();
 }
 function setPassive(on){
   app.allowPassive = !!on;
-  saveState();
 }
 function updatePoolInfo(){
   const pool = getVerbPool(app.topic, app.difficulty || 0);
@@ -953,8 +932,18 @@ function spinTick(bank, slotEl, ticks, total){
     slotEl.classList.remove('spinning');
     document.getElementById('verbInput').value = finalPick.v;
     app.verb = finalPick.v;
-    saveState();
   }
+}
+
+function initTeacherView() {
+  const sel = document.getElementById('topicSelect');
+  sel.innerHTML = TOPICS.map(t => '<option value="' + t + '">' + t + '</option>').join('');
+  sel.value = app.topic || 'Physics';
+  document.getElementById('topicResult').textContent = app.topic || 'Physics';
+  renderWheelLabels();
+  document.querySelectorAll('.diff-pill').forEach(b => b.classList.toggle('active', parseInt(b.dataset.d,10) === app.difficulty));
+  document.getElementById('passiveToggle').checked = app.allowPassive;
+  updatePoolInfo();
 }
 
 function generateRound(){
@@ -1006,7 +995,6 @@ function generateRound(){
     }
 
     const plural = checkPlural(subject);
-    // 获取所有可能的正确答案（数组）
     const correctVerbForms = getCorrectVerbForms(verb, t.key, voice === 'passive', plural);
 
     const correctCue = randomItem(t.cues);
@@ -1023,8 +1011,7 @@ function generateRound(){
     return {
       tense: { key: t.key, name: t.name },
       voice, subject, object, agent,
-      correctVerbForms, // 现在是数组
-      correctCue, options,
+      correctVerbForms, correctCue, options,
       opened: false,
       student: {
         owner: null, 
@@ -1036,14 +1023,31 @@ function generateRound(){
     };
   });
 
-  saveState();
-  renderTeacherReview();
-  
-  alert('Round generated! Students can now join with Room Code: ' + app.roomCode);
+  broadcastState();
   startTimerLoop();
 }
 
-/* === Teacher Review === */
+function resetRound() {
+  if (!confirm('Are you sure you want to start a new round? All current student progress will be cleared.')) return;
+  app.generated = false;
+  app.boxes = [];
+  app.endTime = 0;
+  app.verb = '';
+  document.getElementById('timerDisplay').classList.add('hidden');
+  if (timerInterval) { clearInterval(timerInterval); timerInterval = null; }
+  broadcastState();
+}
+
+function markSentence(i, ok){
+  const box = app.boxes[i];
+  box.student.teacherVerdict = ok;
+  box.student.sentenceSubmitted = ok ? true : false;
+  if (ok) {
+    box.student.completedTime = Date.now();
+  }
+  broadcastState();
+}
+
 function renderTeacherReview(){
   if (session.role !== 'teacher') return;
   const panel = document.getElementById('teacherReviewPanel');
@@ -1138,20 +1142,91 @@ function renderTeacherReview(){
   box.innerHTML = html;
 }
 
-function markSentence(i, ok){
-  const box = app.boxes[i];
-  box.student.teacherVerdict = ok;
-  box.student.sentenceSubmitted = ok ? true : false;
-  if (ok) {
-    box.student.completedTime = Date.now();
-    firingBoxes.delete(i);
-  }
-  saveState();
-  renderTeacherReview();
-  if (session.role === 'student') renderStudent();
+// ====== 学生端 ======
+function joinAsStudent() {
+  const code = document.getElementById('studentRoomCode').value.trim().toUpperCase();
+  const name = document.getElementById('studentName').value.trim();
+  if (!code || !name) { alert('Please enter both Room Code and your Name.'); return; }
+  
+  const safeId = makeSafeId(code);
+  const status = document.getElementById('studentStatus');
+  status.classList.remove('hidden');
+  status.textContent = "Connecting...";
+  status.style.color = "var(--primary)";
+
+  peer = new Peer(); // 学生使用随机 ID
+  
+  peer.on('open', () => {
+    conn = peer.connect(safeId);
+    
+    conn.on('open', () => {
+      session = { role: 'student', room: code, name: name };
+      document.getElementById('displayStudentName').textContent = name;
+      document.getElementById('landingView').classList.add('hidden');
+      document.getElementById('studentView').classList.remove('hidden');
+    });
+
+    conn.on('data', (data) => {
+      if (data.type === 'SYNC_STATE') {
+        app = data.data;
+        renderStudent();
+        startTimerLoop();
+      }
+    });
+
+    conn.on('close', () => {
+      alert("Connection to teacher lost.");
+      leaveRoom();
+    });
+  });
+
+  peer.on('error', (err) => {
+    status.textContent = "❌ Room not found or connection failed. Make sure teacher opened the room first.";
+    status.style.color = "var(--accent-red)";
+    peer.destroy();
+  });
 }
 
-/* === Student View === */
+// 学生端的操作直接发给老师
+function openBox(i){
+  const box = app.boxes[i];
+  if (box.student.owner && box.student.owner !== session.name) {
+    alert("This box is locked by " + box.student.owner);
+    return;
+  }
+  if (box.student.owner) return; // already claimed
+  conn.send({ type: 'CLAIM_BOX', boxIndex: i, student: session.name });
+}
+function pickCue(i, cue){
+  const box = app.boxes[i];
+  if (box.student.cueOk) return;
+  conn.send({ type: 'SUBMIT_STAGE2', boxIndex: i, cue: cue });
+}
+function submitStage1(i){
+  const box = app.boxes[i];
+  const input = document.getElementById('verb-' + i);
+  const val = input ? input.value.trim() : '';
+  if (!val) return;
+  conn.send({ type: 'SUBMIT_STAGE1', boxIndex: i, val: val });
+}
+function submitStage2(i){
+  const box = app.boxes[i];
+  if (!box.student.cueSelected) {
+    alert("Please select a cue first.");
+    return;
+  }
+  // cue 已经在 pickCue 时实时提交，这里只是为了兼容原有结构，防止重复提交
+  // 实际逻辑中可以忽略，或者加一个“确认”按钮
+}
+function submitStage3(i){
+  const box = app.boxes[i];
+  const input = document.getElementById('sentence-' + i);
+  const newText = input ? input.value.trim() : '';
+  if (!newText) return;
+  conn.send({ type: 'SUBMIT_STAGE3', boxIndex: i, text: newText });
+}
+
+// ====== 通用 UI 渲染（学生端用老师发来的数据） ======
 function renderStudent(){
   if (session.role !== 'student') return;
   const info = document.getElementById('studentInfo');
@@ -1173,9 +1248,7 @@ function renderStudent(){
     
     let showFirework = false;
     if (isRevealed && box.student.completedTime) {
-      if (Date.now() - box.student.completedTime < 3500) {
-        showFirework = true;
-      }
+      if (Date.now() - box.student.completedTime < 3500) showFirework = true;
     }
 
     let divClass = 'box';
@@ -1251,7 +1324,6 @@ function renderStudentBox(box, i){
     if (s.cueOk) {
       html += '<div class="msg ok">✅ Correct! Stage 2 complete.</div>';
     } else {
-      html += '<div style="margin-top:6px;"><button onclick="submitStage2(' + i + ')">Submit</button></div>';
       if (s.stage2Error) html += '<div class="msg no">❌ Not correct. Try again.</div>';
     }
     html += '</div>';
@@ -1277,7 +1349,6 @@ function renderStudentBox(box, i){
   return html;
 }
 
-/* === Fireworks === */
 function launchFullCardFirework(i){
   const boxEl = document.getElementById('box-' + i);
   if (!boxEl) { firingBoxes.delete(i); return; }
@@ -1329,87 +1400,71 @@ function launchFullCardFirework(i){
   }, DURATION);
 }
 
-function openBox(i){
-  const box = app.boxes[i];
-  if (box.student.owner && box.student.owner !== session.name) {
-    alert("This box is locked by " + box.student.owner);
+/* === Timer Logic === */
+function updateTimerUI() {
+  const disp = document.getElementById('timerDisplay');
+  const text = document.getElementById('timerText');
+  
+  if (!app.generated || !app.endTime) {
+    disp.classList.add('hidden');
+    if (timerInterval) { clearInterval(timerInterval); timerInterval = null; }
     return;
   }
-  if (!box.student.owner) {
-    box.student.owner = session.name;
+
+  const remaining = Math.max(0, Math.floor((app.endTime - Date.now()) / 1000));
+  
+  if (remaining <= 0) {
+    disp.classList.add('hidden');
+    if (timerInterval) { clearInterval(timerInterval); timerInterval = null; }
+    return;
   }
-  box.opened = true;
-  saveState();
-  renderStudent();
-  renderTeacherReview();
+
+  disp.classList.remove('hidden');
+  if (remaining <= 60) disp.classList.add('warning');
+  else disp.classList.remove('warning');
+
+  const m = Math.floor(remaining / 60).toString().padStart(2, '0');
+  const s = (remaining % 60).toString().padStart(2, '0');
+  text.textContent = `${m}:${s}`;
 }
 
-function pickCue(i, cue){
-  const box = app.boxes[i];
-  if (box.student.cueOk) return;
-  box.student.cueSelected = cue;
-  saveState();
-  renderStudent();
+function startTimerLoop() {
+  if (timerInterval) clearInterval(timerInterval);
+  updateTimerUI();
+  timerInterval = setInterval(updateTimerUI, 1000);
 }
 
-function submitStage1(i){
-  const box = app.boxes[i];
-  const input = document.getElementById('verb-' + i);
-  const val = input ? input.value.trim() : '';
-  box.student.verbInput = val;
-  // 检查是否匹配数组中的任意一个正确答案
-  box.student.verbOk = box.correctVerbForms.some(ans => norm(val) === norm(ans));
-  box.student.stage1Error = !box.student.verbOk;
-  if (!box.student.verbOk && val) box.student.verbHistory.push({ input: val, ts: Date.now() });
-  saveState();
-  renderStudent();
-  renderTeacherReview();
+function leaveRoom() {
+  session = { role: null, room: null, name: null };
+  if (timerInterval) { clearInterval(timerInterval); timerInterval = null; }
+  if (peer) { peer.destroy(); peer = null; }
+  connections = [];
+  conn = null;
+  
+  document.getElementById('timerDisplay').classList.add('hidden');
+  document.getElementById('teacherView').classList.add('hidden');
+  document.getElementById('teacherReviewPanel').classList.add('hidden');
+  document.getElementById('studentView').classList.add('hidden');
+  document.getElementById('landingView').classList.remove('hidden');
+  
+  document.getElementById('teacherStatus').classList.add('hidden');
+  document.getElementById('studentStatus').classList.add('hidden');
+  document.getElementById('teacherRoomCode').value = '';
+  document.getElementById('studentRoomCode').value = '';
+  document.getElementById('studentName').value = '';
 }
 
-function submitStage2(i){
-  const box = app.boxes[i];
-  if (!box.student.cueSelected) { box.student.stage2Error = true; saveState(); renderStudent(); return; }
-  box.student.cueOk = box.student.cueSelected === box.correctCue;
-  box.student.stage2Error = !box.student.cueOk;
-  if (!box.student.cueOk) box.student.cueHistory.push({ cue: box.student.cueSelected, ts: Date.now() });
-  saveState();
-  renderStudent();
-  renderTeacherReview();
+function switchRole(role) {
+  document.getElementById('tabTeacher').classList.toggle('active', role === 'teacher');
+  document.getElementById('tabStudent').classList.toggle('active', role === 'student');
+  document.getElementById('loginTeacher').classList.toggle('hidden', role !== 'teacher');
+  document.getElementById('loginStudent').classList.toggle('hidden', role !== 'student');
 }
 
-function submitStage3(i){
-  const box = app.boxes[i];
-  const input = document.getElementById('sentence-' + i);
-  const newText = input ? input.value.trim() : '';
-  if (!newText) return;
-  if (box.student.sentence && box.student.sentence !== newText) {
-    box.student.sentenceHistory.push({ text: box.student.sentence, ts: Date.now() });
-  }
-  box.student.sentence = newText;
-  box.student.sentenceSubmitted = true;
-  box.student.teacherVerdict = null;
-  saveState();
-  renderStudent();
-  renderTeacherReview();
-}
-
-/* === 跨标签页同步 === */
-window.addEventListener('storage', e => {
-  if (e.key === STORE_KEY) {
-    const fresh = loadState();
-    if (fresh) {
-      app = fresh;
-      if (session.role === 'student') renderStudent();
-      if (session.role === 'teacher') renderTeacherReview();
-      startTimerLoop();
-    }
-  }
+// 初始化
+window.addEventListener('load', () => {
+  switchRole('teacher');
 });
-
-const savedApp = loadState();
-if (savedApp && savedApp.roomCode) {
-  // 静默加载
-}
 </script>
 </body>
 </html>
