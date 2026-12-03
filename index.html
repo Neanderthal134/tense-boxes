@@ -88,7 +88,7 @@
   .timer-display.warning { color: var(--accent-red); border-color: var(--accent-red); animation: pulse 1s infinite; }
   @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.6; } }
 
-  /* === 老师配置 === */
+  /* === 老师配置 (学生只读模式) === */
   .teacher-grid { display: grid; grid-template-columns: 320px 1fr; gap: 30px; position: relative; z-index: 2; }
   @media (max-width: 760px) { .teacher-grid { grid-template-columns: 1fr; } }
 
@@ -125,6 +125,11 @@
   .passive-toggle input { width: 18px; height: 18px; cursor: pointer; accent-color: var(--primary); }
   .passive-toggle label { margin-bottom: 0; cursor: pointer; color: var(--primary-dark); }
 
+  /* 学生只读模式：禁用所有交互并变灰 */
+  body.student-mode #teacherView .teacher-only { display: none !important; }
+  body.student-mode #teacherView { pointer-events: none; opacity: 0.7; filter: grayscale(0.3); }
+  body.student-mode #teacherView input, body.student-mode #teacherView select { background: #eaeaea; border-color: #ccc; }
+  
   /* === 盲盒卡片 === */
   .box-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 20px; position: relative; z-index: 2; }
   .box { 
@@ -211,6 +216,17 @@
   .progress-bar { display: flex; gap: 10px; font-size: 12px; font-weight: 700; color: #aaa; margin-bottom: 12px; }
   .progress-bar .step.done { color: var(--accent-green); }
   .progress-bar .step.err { color: var(--accent-red); }
+
+  /* 学生端等待提示 */
+  .waiting-banner {
+    background: #eaf1ff; border: 2px dashed var(--primary); border-radius: 12px;
+    padding: 15px; text-align: center; font-weight: bold; color: var(--primary-dark);
+    margin-bottom: 20px; animation: pulse-bg 2s infinite;
+  }
+  @keyframes pulse-bg {
+    0%, 100% { background: #eaf1ff; }
+    50% { background: #dce6f9; }
+  }
 </style>
 </head>
 <body>
@@ -254,11 +270,17 @@
   </div>
 </div>
 
-<!-- ================= 老师界面 ================= -->
+<!-- ================= 老师配置界面（学生只读复用） ================= -->
 <div class="panel hidden" id="teacherView">
+  <div id="studentLobbyBanner" class="waiting-banner hidden">
+    👋 You are in the room! Wait for the teacher to generate the boxes...
+  </div>
+
   <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px;">
-    <h2 style="margin:0;font-size:1.2rem;font-family:'Playfair Display',serif;">Teacher Dashboard (Room: <span id="displayRoomCode" style="color:var(--primary)"></span>)</h2>
-    <div>
+    <h2 style="margin:0;font-size:1.2rem;font-family:'Playfair Display',serif;">
+      <span id="dashTitle">Teacher Dashboard</span> (Room: <span id="displayRoomCode" style="color:var(--primary)"></span>)
+    </h2>
+    <div class="teacher-only">
       <button class="bad" onclick="resetRound()" style="margin-right:10px;">New Round</button>
       <button class="ghost" onclick="leaveRoom()">Leave Room</button>
     </div>
@@ -271,7 +293,9 @@
         <div class="pointer">▼</div>
         <div class="wheel" id="wheel"><div class="wheel-labels" id="wheelLabels"></div></div>
       </div>
-      <div style="text-align:center;margin-bottom:16px;"><button onclick="spinWheel()">🎡 Spin Topic</button></div>
+      <div style="text-align:center;margin-bottom:16px;" class="teacher-only">
+        <button onclick="spinWheel()">🎡 Spin Topic</button>
+      </div>
       <div class="topic-result" id="topicResult">Physics</div>
       <label>Or pick directly:
         <select id="topicSelect" onchange="setTopic(this.value)" style="margin-top:8px;"></select>
@@ -279,7 +303,7 @@
     </div>
     <div>
       <h2 style="margin-top:0;font-size:1.1rem;font-family:'Playfair Display',serif;">2 · Choose a verb</h2>
-      <div class="diff-row">
+      <div class="diff-row teacher-only">
         <span style="font-size:13px;color:var(--text-light);font-weight:600;">Difficulty:</span>
         <button class="diff-pill" data-d="0" onclick="setDifficulty(0)">All</button>
         <button class="diff-pill" data-d="1" onclick="setDifficulty(1)">Level 1</button>
@@ -288,17 +312,17 @@
       </div>
       <div class="pool-info" id="poolInfo"></div>
 
-      <div class="passive-toggle">
+      <div class="passive-toggle teacher-only">
         <input type="checkbox" id="passiveToggle" onchange="setPassive(this.checked)">
         <label for="passiveToggle">Allow passive voice boxes</label>
       </div>
 
-      <p class="hint">Type any verb you like. Leave empty for random. Click the slot machine to spin.</p>
-      <input type="text" id="verbInput" placeholder="Type a verb..." style="margin-bottom:10px;">
+      <p class="hint teacher-only">Type any verb you like. Leave empty for random. Click the slot machine to spin.</p>
+      <input type="text" id="verbInput" placeholder="Type a verb..." style="margin-bottom:10px;" class="teacher-only">
       <div class="slot" id="slot" onclick="spinSlot()" title="Click to spin">Click to spin 🎰</div>
       
       <h2 style="margin-top:26px;font-size:1.1rem;font-family:'Playfair Display',serif;">3 · Generate the round</h2>
-      <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:center;">
+      <div class="teacher-only" style="display:flex;gap:16px;flex-wrap:wrap;align-items:center;">
         <label style="margin-bottom:0;">Boxes:
           <input type="number" id="boxCount" min="1" max="12" value="5" style="width:60px;margin-left:6px;">
         </label>
@@ -311,13 +335,14 @@
   </div>
 </div>
 
+<!-- ================= 老师审阅面板 ================= -->
 <div class="panel hidden" id="teacherReviewPanel">
   <h2 style="margin-top:0;font-size:1.2rem;font-family:'Playfair Display',serif;">📝 Student Progress</h2>
   <div id="boxStatusContainer" class="box-status-list"></div>
   <div id="teacherReview"></div>
 </div>
 
-<!-- ================= 学生界面 ================= -->
+<!-- ================= 学生答题界面 ================= -->
 <div class="panel hidden" id="studentView">
   <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px;">
     <h2 style="margin:0;font-size:1.2rem;font-family:'Playfair Display',serif;">Student: <span id="displayStudentName" style="color:var(--primary)"></span></h2>
@@ -598,54 +623,24 @@ const VERB_BANK = {
 const FALLBACK_AGENTS = ['The organism','The sample','The subject','The specimen'];
 
 const TENSES = [
-  { key:'simplePresent', name:'Simple Present',
-    cues:['every day','usually','always','on Sundays','twice a week','generally','normally','once a month','seldom','as a rule'] },
-  { key:'presentContinuous', name:'Present Continuous',
-    cues:['now','at the moment','Look!','Listen!','right now','currently','at present','these days','this morning','for the time being'] },
-  { key:'presentPerfect', name:'Present Perfect',
-    cues:['already','just','yet','since Monday','for two days','so far','recently','up to now','in the last few years','over the past decade'] },
-  { key:'presentPerfectContinuous', name:'Present Perfect Continuous',
-    cues:['for two hours','since morning','all day','lately','how long','for the past week','since last year','all morning','over the past month','for ages'] },
-  { key:'simplePast', name:'Simple Past',
-    cues:['yesterday','last week','two days ago','in 2020','last night','when I was young','then','at that time','once upon a time','back in 2019'] },
-  { key:'pastContinuous', name:'Past Continuous',
-    cues:['at 8 yesterday','while I was reading','when the phone rang','at that moment','all evening yesterday','from 7 to 9 last night','at noon last Monday','while they were playing','when she arrived','at this time last week'] },
-  { key:'pastPerfect', name:'Past Perfect',
-    cues:['by the time we arrived','before that day','before we left','by 2019','by that time','until then','prior to that','by the end of last year','when we got there','by the time she called'] },
-  { key:'pastPerfectContinuous', name:'Past Perfect Continuous',
-    cues:['for two hours before the storm hit','since that morning','all day before the exam','for weeks before the flood','up until that moment','for years before the discovery','for months before the accident','for days before the rescue','for hours before the storm','for weeks before the event'] },
-  { key:'simpleFuture', name:'Simple Future',
-    cues:['tomorrow','next week','soon','in the future','next month','in 2030','the day after tomorrow','next year','from now on','in ten years'] },
-  { key:'futureContinuous', name:'Future Continuous',
-    cues:['at 8 tomorrow','this time tomorrow','at noon next Monday','all day tomorrow','from 7 to 9 next week','tomorrow morning','next week at this time','at this moment tomorrow','during the concert tomorrow','all evening next Friday'] },
-  { key:'futurePerfect', name:'Future Perfect',
-    cues:['by tomorrow','by next week','by 2030','by the end of this year','by next year','before you arrive','by the time you come','by next month','by Friday','by the end of the month'] },
-  { key:'futurePerfectContinuous', name:'Future Perfect Continuous',
-    cues:['for two hours by 2030','for ten years by 2030','for three weeks by next month','for a week by tomorrow','for two hours by the time you arrive','for five years by 2025','for a month by Friday','for a decade by next year','for six hours by midnight tomorrow','for two days by the end of the week'] }
+  { key:'simplePresent', name:'Simple Present', cues:['every day','usually','always','on Sundays','twice a week','generally','normally','once a month','seldom','as a rule'] },
+  { key:'presentContinuous', name:'Present Continuous', cues:['now','at the moment','Look!','Listen!','right now','currently','at present','these days','this morning','for the time being'] },
+  { key:'presentPerfect', name:'Present Perfect', cues:['already','just','yet','since Monday','for two days','so far','recently','up to now','in the last few years','over the past decade'] },
+  { key:'presentPerfectContinuous', name:'Present Perfect Continuous', cues:['for two hours','since morning','all day','lately','how long','for the past week','since last year','all morning','over the past month','for ages'] },
+  { key:'simplePast', name:'Simple Past', cues:['yesterday','last week','two days ago','in 2020','last night','when I was young','then','at that time','once upon a time','back in 2019'] },
+  { key:'pastContinuous', name:'Past Continuous', cues:['at 8 yesterday','while I was reading','when the phone rang','at that moment','all evening yesterday','from 7 to 9 last night','at noon last Monday','while they were playing','when she arrived','at this time last week'] },
+  { key:'pastPerfect', name:'Past Perfect', cues:['by the time we arrived','before that day','before we left','by 2019','by that time','until then','prior to that','by the end of last year','when we got there','by the time she called'] },
+  { key:'pastPerfectContinuous', name:'Past Perfect Continuous', cues:['for two hours before the storm hit','since that morning','all day before the exam','for weeks before the flood','up until that moment','for years before the discovery','for months before the accident','for days before the rescue','for hours before the storm','for weeks before the event'] },
+  { key:'simpleFuture', name:'Simple Future', cues:['tomorrow','next week','soon','in the future','next month','in 2030','the day after tomorrow','next year','from now on','in ten years'] },
+  { key:'futureContinuous', name:'Future Continuous', cues:['at 8 tomorrow','this time tomorrow','at noon next Monday','all day tomorrow','from 7 to 9 next week','tomorrow morning','next week at this time','at this moment tomorrow','during the concert tomorrow','all evening next Friday'] },
+  { key:'futurePerfect', name:'Future Perfect', cues:['by tomorrow','by next week','by 2030','by the end of this year','by next year','before you arrive','by the time you come','by next month','by Friday','by the end of the month'] },
+  { key:'futurePerfectContinuous', name:'Future Perfect Continuous', cues:['for two hours by 2030','for ten years by 2030','for three weeks by next month','for a week by tomorrow','for two hours by the time you arrive','for five years by 2025','for a month by Friday','for a decade by next year','for six hours by midnight tomorrow','for two days by the end of the week'] }
 ];
 
-const PASSIVE_OK = new Set([
-  'simplePresent','presentContinuous','presentPerfect',
-  'simplePast','pastContinuous','pastPerfect',
-  'simpleFuture','futurePerfect'
-]);
+const PASSIVE_OK = new Set(['simplePresent','presentContinuous','presentPerfect','simplePast','pastContinuous','pastPerfect','simpleFuture','futurePerfect']);
 
 const IRREGULAR = {
-  be:['was','been'], grow:['grew','grown'], freeze:['froze','frozen'], rise:['rose','risen'],
-  fall:['fell','fallen'], sink:['sank','sunk'], blow:['blew','blown'], break:['broke','broken'],
-  catch:['caught','caught'], come:['came','come'], do:['did','done'], drink:['drank','drunk'],
-  drive:['drove','driven'], eat:['ate','eaten'], find:['found','found'], fly:['flew','flown'],
-  get:['got','got'], give:['gave','given'], go:['went','gone'], hold:['held','held'],
-  keep:['kept','kept'], know:['knew','known'], lead:['led','led'], leave:['left','left'],
-  make:['made','made'], mean:['meant','meant'], meet:['met','met'], pay:['paid','paid'],
-  put:['put','put'], read:['read','read'], run:['ran','run'], say:['said','said'],
-  see:['saw','seen'], send:['sent','sent'], show:['showed','shown'], sit:['sat','sat'],
-  sleep:['slept','slept'], speak:['spoke','spoken'], spend:['spent','spent'], split:['split','split'],
-  spread:['spread','spread'], stand:['stood','stood'], take:['took','taken'], teach:['taught','taught'],
-  tell:['told','told'], think:['thought','thought'], throw:['threw','thrown'], understand:['understood','understood'],
-  wake:['woke','woken'], wear:['wore','worn'], write:['wrote','written'], light:['lit','lit'],
-  hide:['hid','hidden'], bite:['bit','bitten'], begin:['began','begun'], become:['became','become'],
-  bring:['brought','brought'], build:['built','built'], buy:['bought','bought'], choose:['chose','chosen']
+  be:['was','been'], grow:['grew','grown'], freeze:['froze','frozen'], rise:['rose','risen'], fall:['fell','fallen'], sink:['sank','sunk'], blow:['blew','blown'], break:['broke','broken'], catch:['caught','caught'], come:['came','come'], do:['did','done'], drink:['drank','drunk'], drive:['drove','driven'], eat:['ate','eaten'], find:['found','found'], fly:['flew','flown'], get:['got','got'], give:['gave','given'], go:['went','gone'], hold:['held','held'], keep:['kept','kept'], know:['knew','known'], lead:['led','led'], leave:['left','left'], make:['made','made'], mean:['meant','meant'], meet:['met','met'], pay:['paid','paid'], put:['put','put'], read:['read','read'], run:['ran','run'], say:['said','said'], see:['saw','seen'], send:['sent','sent'], show:['showed','shown'], sit:['sat','sat'], sleep:['slept','slept'], speak:['spoke','spoken'], spend:['spent','spent'], split:['split','split'], spread:['spread','spread'], stand:['stood','stood'], take:['took','taken'], teach:['taught','taught'], tell:['told','told'], think:['thought','thought'], throw:['threw','thrown'], understand:['understood','understood'], wake:['woke','woken'], wear:['wore','worn'], write:['wrote','written'], light:['lit','lit'], hide:['hid','hidden'], bite:['bit','bitten'], begin:['began','begun'], become:['became','become'], bring:['brought','brought'], build:['built','built'], buy:['bought','bought'], choose:['chose','chosen']
 };
 const DOUBLE = new Set(['run','sit','split','stop','plan','begin','get','put','swim','cut','hit','dig','drop','fit','set','shut','trap','spin','strip','flip','grab','step','nod','chop','chat','shop']);
 
@@ -653,23 +648,12 @@ function addS(v){ if(/(s|x|z|ch|sh|o)$/.test(v)) return v+'es'; if(/[^aeiou]y$/.
 function addIng(v){ if(v==='be') return 'being'; if(v.endsWith('ie')) return v.slice(0,-2)+'ying'; if(v.endsWith('e') && !v.endsWith('ee') && !v.endsWith('ye')) return v.slice(0,-1)+'ing'; if(DOUBLE.has(v)) return v+v.slice(-1)+'ing'; return v+'ing'; }
 function addEd(v){ if(v.endsWith('e')) return v+'d'; if(/[^aeiou]y$/.test(v)) return v.slice(0,-1)+'ied'; if(DOUBLE.has(v)) return v+v.slice(-1)+'ed'; return v+'ed'; }
 
-function getPP(verb){
-  const irr = IRREGULAR[verb.toLowerCase()];
-  return irr ? irr[1] : addEd(verb.toLowerCase());
-}
-
-function checkPlural(subject) {
-  const s = subject.toLowerCase().trim();
-  if (s.endsWith('s') && !s.endsWith('ss') && !s.endsWith('us') && !s.endsWith('is') && !s.endsWith('species')) return true;
-  return false;
-}
+function getPP(verb){ const irr = IRREGULAR[verb.toLowerCase()]; return irr ? irr[1] : addEd(verb.toLowerCase()); }
+function checkPlural(subject) { const s = subject.toLowerCase().trim(); if (s.endsWith('s') && !s.endsWith('ss') && !s.endsWith('us') && !s.endsWith('is') && !s.endsWith('species')) return true; return false; }
 
 function conjugateActive(verb, tenseKey, plural){
-  const v = verb.toLowerCase().trim();
-  const irr = IRREGULAR[v];
-  const past = irr ? irr[0] : addEd(v);
-  const pp = irr ? irr[1] : addEd(v);
-  const ing = addIng(v);
+  const v = verb.toLowerCase().trim(); const irr = IRREGULAR[v];
+  const past = irr ? irr[0] : addEd(v); const pp = irr ? irr[1] : addEd(v); const ing = addIng(v);
   switch(tenseKey){
     case 'simplePresent': return plural ? v : addS(v);
     case 'presentContinuous': return (plural ? 'are ' : 'is ') + ing;
@@ -703,17 +687,10 @@ function conjugatePassive(verb, tenseKey, plural){
 }
 
 function getCorrectVerbForms(verb, tenseKey, isPassive, plural) {
-  const v = verb.toLowerCase().trim();
-  const pp = getPP(verb);
-  const ans = [];
+  const v = verb.toLowerCase().trim(); const pp = getPP(verb); const ans = [];
   if (tenseKey === 'simpleFuture') {
-    if (!isPassive) {
-      ans.push('will ' + v);
-      ans.push((plural ? 'are' : 'is') + ' going to ' + v);
-    } else {
-      ans.push('will be ' + pp);
-      ans.push((plural ? 'are' : 'is') + ' going to be ' + pp);
-    }
+    if (!isPassive) { ans.push('will ' + v); ans.push((plural ? 'are' : 'is') + ' going to ' + v); }
+    else { ans.push('will be ' + pp); ans.push((plural ? 'are' : 'is') + ' going to be ' + pp); }
   } else {
     if (!isPassive) ans.push(conjugateActive(v, tenseKey, plural));
     else ans.push(conjugatePassive(v, tenseKey, plural));
@@ -726,32 +703,17 @@ function shuffle(a){ return a.slice().sort(()=>Math.random()-0.5); }
 function norm(s){ return (s||'').trim().toLowerCase().replace(/\s+/g,' '); }
 function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function toSubject(patient){ const p = patient.trim(); return p.charAt(0).toUpperCase() + p.slice(1); }
-function findVerbEntry(verb){
-  const target = verb.toLowerCase();
-  for (const topic in VERB_BANK) {
-    const found = VERB_BANK[topic].find(x => x.v.toLowerCase() === target);
-    if (found) return found;
-  }
-  return null;
-}
-function getVerbPool(topic, difficulty){
-  const bank = VERB_BANK[topic] || [];
-  if (!difficulty) return bank.slice();
-  return bank.filter(x => x.level === difficulty);
-}
+function findVerbEntry(verb){ const target = verb.toLowerCase(); for (const topic in VERB_BANK) { const found = VERB_BANK[topic].find(x => x.v.toLowerCase() === target); if (found) return found; } return null; }
+function getVerbPool(topic, difficulty){ const bank = VERB_BANK[topic] || []; if (!difficulty) return bank.slice(); return bank.filter(x => x.level === difficulty); }
 
-/* ================== 状态管理 ================== */
-// 这里的数据只存在于老师端（Host），其他端通过 PeerJS 接收同步
 let session = { role: null, room: null, name: null };
 let app = { roomCode: '', topic: 'Physics', difficulty: 1, allowPassive: false, verb: '', boxes: [], generated: false, timeLimit: 10, endTime: 0 };
-let currentView = 'landing';
 let firingBoxes = new Set();
 let timerInterval = null;
 
-// PeerJS 相关变量
 let peer = null;
-let connections = []; // 老师端保存所有学生的连接
-let conn = null; // 学生端保存与老师的连接
+let connections = []; 
+let conn = null; 
 
 function switchRole(role) {
   document.getElementById('tabTeacher').classList.toggle('active', role === 'teacher');
@@ -760,7 +722,6 @@ function switchRole(role) {
   document.getElementById('loginStudent').classList.toggle('hidden', role !== 'student');
 }
 
-// 转换房间号，支持中文等
 function makeSafeId(input) {
   const clean = input.trim().toLowerCase();
   return "tensebox_" + Array.from(clean).map(c => c.charCodeAt(0).toString(16).padStart(4, '0')).join('');
@@ -777,7 +738,6 @@ function joinAsTeacher() {
   status.textContent = "Connecting to server...";
   status.style.color = "var(--primary)";
 
-  // 初始化 PeerJS (作为 Host)
   peer = new Peer(safeId);
 
   peer.on('open', () => {
@@ -788,9 +748,12 @@ function joinAsTeacher() {
     app = { roomCode: code, topic: 'Physics', difficulty: 1, allowPassive: false, verb: '', boxes: [], generated: false, timeLimit: 10, endTime: 0 };
     
     document.getElementById('displayRoomCode').textContent = code;
+    document.getElementById('dashTitle').textContent = "Teacher Dashboard";
     document.getElementById('landingView').classList.add('hidden');
     document.getElementById('teacherView').classList.remove('hidden');
     document.getElementById('teacherReviewPanel').classList.remove('hidden');
+    
+    document.body.classList.remove('student-mode'); 
     
     initTeacherView();
     renderTeacherReview();
@@ -802,16 +765,13 @@ function joinAsTeacher() {
     peer.destroy();
   });
 
-  // 当学生连进来时
   peer.on('connection', (c) => {
     connections.push(c);
     
-    // 一连接就把当前状态广播给他
     c.on('open', () => {
       c.send({ type: 'SYNC_STATE', data: app });
     });
 
-    // 接收学生发来的操作
     c.on('data', (data) => {
       if (data.type === 'CLAIM_BOX') {
         const box = app.boxes[data.boxIndex];
@@ -849,12 +809,17 @@ function joinAsTeacher() {
   });
 }
 
-// 广播状态给所有人
 function broadcastState() {
   connections.forEach(c => {
     if (c.open) c.send({ type: 'SYNC_STATE', data: app });
   });
   renderTeacherReview();
+}
+
+function broadcastAction(action) {
+  connections.forEach(c => {
+    if (c.open) c.send(action);
+  });
 }
 
 function renderWheelLabels(){
@@ -867,71 +832,84 @@ function renderWheelLabels(){
     const y = cy - r * Math.cos(angle);
     const el = document.createElement('span');
     el.textContent = t;
-    el.style.left = x + 'px';
-    el.style.top = y + 'px';
+    el.style.left = x + 'px'; el.style.top = y + 'px';
     el.style.transform = 'translate(-50%,-50%) rotate(' + (i*72+36) + 'deg)';
     box.appendChild(el);
   });
 }
+
 let wheelRotation = 0;
 function spinWheel(){
   const idx = Math.floor(Math.random() * TOPICS.length);
   const targetInSector = (idx * 72 + 36);
   const target = wheelRotation + 360 * 6 + ((360 - targetInSector) - (wheelRotation % 360) + 360) % 360;
   wheelRotation = target;
+  
+  // 老师本地动画
   document.getElementById('wheel').style.transform = 'rotate(' + wheelRotation + 'deg)';
+  
+  // 广播给所有学生端同步动画
+  broadcastAction({ type: 'ANIM_WHEEL', rotation: wheelRotation });
+  
   setTimeout(() => {
     app.topic = TOPICS[idx];
     document.getElementById('topicResult').textContent = app.topic;
     document.getElementById('topicSelect').value = app.topic;
     updatePoolInfo();
+    broadcastState(); // 同步最终状态
   }, 4300);
 }
+
 function setTopic(t){
   app.topic = t;
   document.getElementById('topicResult').textContent = t;
   updatePoolInfo();
+  broadcastState();
 }
 function setDifficulty(d){
   app.difficulty = d;
   document.querySelectorAll('.diff-pill').forEach(b => b.classList.toggle('active', parseInt(b.dataset.d,10) === d));
   updatePoolInfo();
+  broadcastState();
 }
 function setPassive(on){
   app.allowPassive = !!on;
+  broadcastState();
 }
 function updatePoolInfo(){
   const pool = getVerbPool(app.topic, app.difficulty || 0);
   const label = app.difficulty ? ('Level ' + app.difficulty) : 'All levels';
-  document.getElementById('poolInfo').textContent =
-    label + ' · ' + app.topic + ': ' + pool.length + ' verbs available.';
+  document.getElementById('poolInfo').textContent = label + ' · ' + app.topic + ': ' + pool.length + ' verbs available.';
 }
 
 let slotTimer = null;
 function spinSlot(){
   const bank = getVerbPool(app.topic, app.difficulty || 0);
   const slotEl = document.getElementById('slot');
-  if (!bank.length) {
-    slotEl.textContent = 'no verbs at this level';
-    return;
-  }
+  if (!bank.length) { slotEl.textContent = 'no verbs at this level'; return; }
+  
+  const finalPick = bank[Math.floor(Math.random()*bank.length)].v;
+  
   slotEl.classList.add('spinning');
   clearTimeout(slotTimer);
-  spinTick(bank, slotEl, 0, 28);
+  spinTick(bank, slotEl, 0, 28, finalPick);
+  
+  broadcastAction({ type: 'ANIM_SLOT', bank: bank.map(x => x.v), finalPick: finalPick });
 }
-function spinTick(bank, slotEl, ticks, total){
+
+function spinTick(bank, slotEl, ticks, total, finalPick){
   ticks++;
-  const rnd = bank[Math.floor(Math.random()*bank.length)];
-  slotEl.textContent = rnd.v;
-  const delay = Math.min(40 + ticks * 9, 280);
   if (ticks < total) {
-    slotTimer = setTimeout(() => spinTick(bank, slotEl, ticks, total), delay);
+    const rnd = bank[Math.floor(Math.random()*bank.length)];
+    slotEl.textContent = rnd.v;
+    const delay = Math.min(40 + ticks * 9, 280);
+    slotTimer = setTimeout(() => spinTick(bank, slotEl, ticks, total, finalPick), delay);
   } else {
-    const finalPick = bank[Math.floor(Math.random()*bank.length)];
-    slotEl.textContent = finalPick.v;
+    slotEl.textContent = finalPick;
     slotEl.classList.remove('spinning');
-    document.getElementById('verbInput').value = finalPick.v;
-    app.verb = finalPick.v;
+    document.getElementById('verbInput').value = finalPick;
+    app.verb = finalPick;
+    broadcastState(); // 同步最终状态
   }
 }
 
@@ -965,7 +943,6 @@ function generateRound(){
 
   let count = parseInt(document.getElementById('boxCount').value, 10);
   count = Math.max(1, Math.min(12, isNaN(count) ? 5 : count));
-  
   let timeLimit = parseInt(document.getElementById('timeLimitInput').value, 10);
   timeLimit = Math.max(1, Math.min(120, isNaN(timeLimit) ? 10 : timeLimit));
 
@@ -996,7 +973,6 @@ function generateRound(){
 
     const plural = checkPlural(subject);
     const correctVerbForms = getCorrectVerbForms(verb, t.key, voice === 'passive', plural);
-
     const correctCue = randomItem(t.cues);
     const otherCues = [];
     TENSES.forEach(o => { if (o.key !== t.key) otherCues.push(...o.cues); });
@@ -1010,12 +986,10 @@ function generateRound(){
 
     return {
       tense: { key: t.key, name: t.name },
-      voice, subject, object, agent,
-      correctVerbForms, correctCue, options,
+      voice, subject, object, agent, correctVerbForms, correctCue, options,
       opened: false,
       student: {
-        owner: null, 
-        verbInput: '', verbOk: false, stage1Error: false, verbHistory: [],
+        owner: null, verbInput: '', verbOk: false, stage1Error: false, verbHistory: [],
         cueSelected: '', cueOk: false, stage2Error: false, cueHistory: [],
         sentence: '', sentenceSubmitted: false, teacherVerdict: null, sentenceHistory: [],
         completedTime: null
@@ -1042,9 +1016,7 @@ function markSentence(i, ok){
   const box = app.boxes[i];
   box.student.teacherVerdict = ok;
   box.student.sentenceSubmitted = ok ? true : false;
-  if (ok) {
-    box.student.completedTime = Date.now();
-  }
+  if (ok) box.student.completedTime = Date.now();
   broadcastState();
 }
 
@@ -1054,19 +1026,13 @@ function renderTeacherReview(){
   const box = document.getElementById('teacherReview');
   const statusContainer = document.getElementById('boxStatusContainer');
   
-  if (!app.generated) { 
-    panel.classList.add('hidden'); 
-    return; 
-  }
+  if (!app.generated) { panel.classList.add('hidden'); return; }
   panel.classList.remove('hidden');
 
   let statusHtml = '';
   app.boxes.forEach((b, i) => {
-    if (b.student.owner) {
-      statusHtml += `<div class="status-pill claimed">Box ${i+1}: <b>${esc(b.student.owner)}</b></div>`;
-    } else {
-      statusHtml += `<div class="status-pill">Box ${i+1}: Available</div>`;
-    }
+    if (b.student.owner) statusHtml += `<div class="status-pill claimed">Box ${i+1}: <b>${esc(b.student.owner)}</b></div>`;
+    else statusHtml += `<div class="status-pill">Box ${i+1}: Available</div>`;
   });
   statusContainer.innerHTML = statusHtml;
 
@@ -1082,10 +1048,7 @@ function renderTeacherReview(){
   let html = '';
   submitted.forEach(({ b, i }) => {
     const s = b.student;
-    const voiceLabel = b.voice === 'passive'
-      ? '<span class="voice-badge voice-passive">PASSIVE</span>'
-      : '<span class="voice-badge voice-active">ACTIVE</span>';
-    
+    const voiceLabel = b.voice === 'passive' ? '<span class="voice-badge voice-passive">PASSIVE</span>' : '<span class="voice-badge voice-active">ACTIVE</span>';
     let p1 = s.verbOk ? 'done' : 'wait';
     let p2 = s.cueOk ? 'done' : (s.verbOk ? 'wait' : '');
     let p3 = s.teacherVerdict === true ? 'done' : (s.teacherVerdict === false ? 'err' : (s.sentenceSubmitted ? 'wait' : ''));
@@ -1100,9 +1063,7 @@ function renderTeacherReview(){
     html += '<div class="review-card">';
     html += `<h4>Box ${i+1} · ${b.tense.name} ${voiceLabel} <span style="font-size:12px;color:#888;">Claimed by: ${s.owner || 'Unknown'}</span></h4>`;
     html += progressHtml;
-    html += '<div class="line">Subject: <b>' + esc(b.subject) + '</b>'
-      + (b.agent ? ' · Agent: <b>' + esc(b.agent) + '</b>' : '')
-      + (b.object ? ' · Object: <b>' + esc(b.object) + '</b>' : '') + '</div>';
+    html += '<div class="line">Subject: <b>' + esc(b.subject) + '</b>' + (b.agent ? ' · Agent: <b>' + esc(b.agent) + '</b>' : '') + (b.object ? ' · Object: <b>' + esc(b.object) + '</b>' : '') + '</div>';
     html += '<div class="line">Correct verb forms: <b>' + esc(b.correctVerbForms.join(' / ')) + '</b> · Correct cue: <b>' + esc(b.correctCue) + '</b></div>';
 
     html += '<div class="history-block"><b>Stage 1</b><br>';
@@ -1162,15 +1123,63 @@ function joinAsStudent() {
     conn.on('open', () => {
       session = { role: 'student', room: code, name: name };
       document.getElementById('displayStudentName').textContent = name;
+      document.getElementById('displayRoomCode').textContent = code;
+      document.getElementById('dashTitle').textContent = "Student View (Read Only)";
+      
       document.getElementById('landingView').classList.add('hidden');
-      document.getElementById('studentView').classList.remove('hidden');
+      
+      // 学生连接后先看只读配置界面
+      document.body.classList.add('student-mode');
+      document.getElementById('studentLobbyBanner').classList.remove('hidden');
+      document.getElementById('teacherView').classList.remove('hidden');
+      document.getElementById('teacherReviewPanel').classList.add('hidden');
+      document.getElementById('studentView').classList.add('hidden');
     });
 
     conn.on('data', (data) => {
       if (data.type === 'SYNC_STATE') {
         app = data.data;
-        renderStudent();
-        startTimerLoop();
+        
+        // 如果题目已生成，学生端切换到答题界面
+        if (app.generated) {
+          document.getElementById('teacherView').classList.add('hidden');
+          document.getElementById('studentView').classList.remove('hidden');
+          renderStudent();
+          startTimerLoop();
+        } else {
+          // 如果老师重开了（generated 为 false），退回只读配置界面
+          document.getElementById('teacherView').classList.remove('hidden');
+          document.getElementById('studentView').classList.add('hidden');
+          document.getElementById('studentLobbyBanner').classList.remove('hidden');
+          document.getElementById('timerDisplay').classList.add('hidden');
+          if (timerInterval) { clearInterval(timerInterval); timerInterval = null; }
+          updateStudentReadOnlyUI();
+        }
+      } 
+      else if (data.type === 'ANIM_WHEEL') {
+        // 学生端同步转盘动画
+        document.getElementById('wheel').style.transform = 'rotate(' + data.rotation + 'deg)';
+      } 
+      else if (data.type === 'ANIM_SLOT') {
+        // 学生端同步老虎机动画
+        const slotEl = document.getElementById('slot');
+        if (slotEl) {
+          slotEl.classList.add('spinning');
+          let localTimer = null;
+          function tick(t) {
+            t++;
+            if (t < 28) {
+              const rnd = data.bank[Math.floor(Math.random()*data.bank.length)];
+              slotEl.textContent = rnd;
+              const delay = Math.min(40 + t * 9, 280);
+              localTimer = setTimeout(() => tick(t), delay);
+            } else {
+              slotEl.textContent = data.finalPick;
+              slotEl.classList.remove('spinning');
+            }
+          }
+          tick(0);
+        }
       }
     });
 
@@ -1187,6 +1196,31 @@ function joinAsStudent() {
   });
 }
 
+// 更新学生端只读界面的数据（转盘、老虎机等）
+function updateStudentReadOnlyUI() {
+  document.getElementById('topicResult').textContent = app.topic || 'Physics';
+  document.getElementById('topicSelect').value = app.topic || 'Physics';
+  
+  // 确保老虎机显示当前动词
+  const slotEl = document.getElementById('slot');
+  slotEl.textContent = app.verb ? app.verb : 'Click to spin 🎰';
+  document.getElementById('verbInput').value = app.verb || '';
+  
+  // 更新池子信息
+  const pool = getVerbPool(app.topic, app.difficulty || 0);
+  const label = app.difficulty ? ('Level ' + app.difficulty) : 'All levels';
+  document.getElementById('poolInfo').textContent = label + ' · ' + app.topic + ': ' + pool.length + ' verbs available.';
+  
+  // 更新难度按钮的激活状态
+  document.querySelectorAll('.diff-pill').forEach(b => b.classList.toggle('active', parseInt(b.dataset.d,10) === app.difficulty));
+  
+  // 更新被动开关状态
+  document.getElementById('passiveToggle').checked = app.allowPassive;
+  
+  // 更新转盘上的文字
+  renderWheelLabels();
+}
+
 // 学生端的操作直接发给老师
 function openBox(i){
   const box = app.boxes[i];
@@ -1194,7 +1228,7 @@ function openBox(i){
     alert("This box is locked by " + box.student.owner);
     return;
   }
-  if (box.student.owner) return; // already claimed
+  if (box.student.owner) return;
   conn.send({ type: 'CLAIM_BOX', boxIndex: i, student: session.name });
 }
 function pickCue(i, cue){
@@ -1208,15 +1242,6 @@ function submitStage1(i){
   const val = input ? input.value.trim() : '';
   if (!val) return;
   conn.send({ type: 'SUBMIT_STAGE1', boxIndex: i, val: val });
-}
-function submitStage2(i){
-  const box = app.boxes[i];
-  if (!box.student.cueSelected) {
-    alert("Please select a cue first.");
-    return;
-  }
-  // cue 已经在 pickCue 时实时提交，这里只是为了兼容原有结构，防止重复提交
-  // 实际逻辑中可以忽略，或者加一个“确认”按钮
 }
 function submitStage3(i){
   const box = app.boxes[i];
@@ -1288,9 +1313,7 @@ function renderStudent(){
 
 function renderStudentBox(box, i){
   const s = box.student;
-  const voiceBadge = box.voice === 'passive'
-    ? '<span class="voice-badge voice-passive">PASSIVE</span>'
-    : '<span class="voice-badge voice-active">ACTIVE</span>';
+  const voiceBadge = box.voice === 'passive' ? '<span class="voice-badge voice-passive">PASSIVE</span>' : '<span class="voice-badge voice-active">ACTIVE</span>';
   let html = '<h3>Box ' + (i+1) + ': <span class="en">' + box.tense.name + '</span>' + voiceBadge + '</h3>';
 
   html += '<div class="stage">';
@@ -1364,17 +1387,14 @@ function launchFullCardFirework(i){
 
   function fireBurst(){
     if (Date.now() - startTime >= DURATION) return;
-
     const cx = 10 + Math.random() * 80;
     const cy = 10 + Math.random() * 80;
     const count = 26;
     const baseColor = colors[Math.floor(Math.random() * colors.length)];
-
     for (let k = 0; k < count; k++) {
       const p = document.createElement('span');
       p.className = 'particle';
-      p.style.left = cx + '%';
-      p.style.top = cy + '%';
+      p.style.left = cx + '%'; p.style.top = cy + '%';
       const angle = (k / count) * Math.PI * 2 + Math.random() * 0.35;
       const dist = 55 + Math.random() * 110;
       const size = 5 + Math.random() * 6;
@@ -1387,12 +1407,9 @@ function launchFullCardFirework(i){
       overlay.appendChild(p);
       setTimeout(() => p.remove(), 1400);
     }
-
     setTimeout(fireBurst, BURST_INTERVAL);
   }
-
   fireBurst();
-
   setTimeout(() => {
     overlay.remove();
     firingBoxes.delete(i);
@@ -1404,30 +1421,23 @@ function launchFullCardFirework(i){
 function updateTimerUI() {
   const disp = document.getElementById('timerDisplay');
   const text = document.getElementById('timerText');
-  
   if (!app.generated || !app.endTime) {
     disp.classList.add('hidden');
     if (timerInterval) { clearInterval(timerInterval); timerInterval = null; }
     return;
   }
-
   const remaining = Math.max(0, Math.floor((app.endTime - Date.now()) / 1000));
-  
   if (remaining <= 0) {
     disp.classList.add('hidden');
     if (timerInterval) { clearInterval(timerInterval); timerInterval = null; }
     return;
   }
-
   disp.classList.remove('hidden');
-  if (remaining <= 60) disp.classList.add('warning');
-  else disp.classList.remove('warning');
-
+  if (remaining <= 60) disp.classList.add('warning'); else disp.classList.remove('warning');
   const m = Math.floor(remaining / 60).toString().padStart(2, '0');
   const s = (remaining % 60).toString().padStart(2, '0');
   text.textContent = `${m}:${s}`;
 }
-
 function startTimerLoop() {
   if (timerInterval) clearInterval(timerInterval);
   updateTimerUI();
@@ -1452,13 +1462,8 @@ function leaveRoom() {
   document.getElementById('teacherRoomCode').value = '';
   document.getElementById('studentRoomCode').value = '';
   document.getElementById('studentName').value = '';
-}
-
-function switchRole(role) {
-  document.getElementById('tabTeacher').classList.toggle('active', role === 'teacher');
-  document.getElementById('tabStudent').classList.toggle('active', role === 'student');
-  document.getElementById('loginTeacher').classList.toggle('hidden', role !== 'teacher');
-  document.getElementById('loginStudent').classList.toggle('hidden', role !== 'student');
+  
+  document.body.classList.remove('student-mode');
 }
 
 // 初始化
