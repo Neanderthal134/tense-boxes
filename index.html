@@ -110,10 +110,8 @@
     font-family: "Courier New", monospace; font-size: 24px; font-weight: bold; text-align: center; 
     min-height: 64px; display: flex; align-items: center; justify-content: center; 
     box-shadow: inset 0 4px 12px rgba(0,0,0,0.5); border: 2px solid #5C4A43; margin-top: 10px;
-    letter-spacing: 1px; cursor: pointer; transition: transform 0.1s, filter 0.2s; user-select: none;
+    letter-spacing: 1px; transition: transform 0.1s, filter 0.2s, box-shadow 0.3s; user-select: none;
   }
-  .slot:hover { filter: brightness(1.15); }
-  .slot:active { transform: scale(0.98); }
   .slot.spinning { color: #D3A588; cursor: default; pointer-events: none; }
 
   .diff-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
@@ -125,10 +123,26 @@
   .passive-toggle input { width: 18px; height: 18px; cursor: pointer; accent-color: var(--primary); }
   .passive-toggle label { margin-bottom: 0; cursor: pointer; color: var(--primary-dark); }
 
-  /* 学生只读模式：禁用所有交互并变灰 */
+  /* 学生只读模式：除了老虎机，其他按钮禁用并变灰 */
+  body.student-mode #teacherView { pointer-events: auto; }
   body.student-mode #teacherView .teacher-only { display: none !important; }
-  body.student-mode #teacherView { pointer-events: none; opacity: 0.7; filter: grayscale(0.3); }
-  body.student-mode #teacherView input, body.student-mode #teacherView select { background: #eaeaea; border-color: #ccc; }
+  body.student-mode #teacherView input,
+  body.student-mode #teacherView select,
+  body.student-mode #teacherView .diff-pill,
+  body.student-mode #teacherView .passive-toggle,
+  body.student-mode #teacherView button:not(.slot) {
+    pointer-events: none !important;
+    opacity: 0.6;
+    filter: grayscale(0.5);
+  }
+  /* 老虎机允许学生点击，并加发光提示 */
+  body.student-mode #teacherView .slot {
+    pointer-events: auto;
+    cursor: pointer;
+    opacity: 1;
+    box-shadow: inset 0 4px 12px rgba(0,0,0,0.5), 0 0 15px rgba(179, 125, 93, 0.6); 
+  }
+  body.student-mode #teacherView .slot:active { transform: scale(0.98); }
   
   /* === 盲盒卡片 === */
   .box-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 20px; position: relative; z-index: 2; }
@@ -273,7 +287,8 @@
 <!-- ================= 老师配置界面（学生只读复用） ================= -->
 <div class="panel hidden" id="teacherView">
   <div id="studentLobbyBanner" class="waiting-banner hidden">
-    👋 You are in the room! Wait for the teacher to generate the boxes...
+    👋 You are in the room! Wait for the teacher to generate the boxes...<br>
+    <span style="font-size:12px; font-weight:normal; color:var(--text-light);">(You can help click the slot machine to pick a verb!)</span>
   </div>
 
   <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px;">
@@ -319,7 +334,9 @@
 
       <p class="hint teacher-only">Type any verb you like. Leave empty for random. Click the slot machine to spin.</p>
       <input type="text" id="verbInput" placeholder="Type a verb..." style="margin-bottom:10px;" class="teacher-only">
-      <div class="slot" id="slot" onclick="spinSlot()" title="Click to spin">Click to spin 🎰</div>
+      
+      <!-- 老虎机点击事件改为 handleSlotClick() -->
+      <div class="slot" id="slot" onclick="handleSlotClick()" title="Click to spin">Click to spin 🎰</div>
       
       <h2 style="margin-top:26px;font-size:1.1rem;font-family:'Playfair Display',serif;">3 · Generate the round</h2>
       <div class="teacher-only" style="display:flex;gap:16px;flex-wrap:wrap;align-items:center;">
@@ -800,6 +817,11 @@ function joinAsTeacher() {
         box.student.sentenceSubmitted = true;
         box.student.teacherVerdict = null;
         broadcastState();
+      } else if (data.type === 'SPIN_SLOT') {
+        // 收到学生转老虎机的请求
+        if (!app.generated) {
+          spinSlot();
+        }
       }
     });
 
@@ -845,10 +867,7 @@ function spinWheel(){
   const target = wheelRotation + 360 * 6 + ((360 - targetInSector) - (wheelRotation % 360) + 360) % 360;
   wheelRotation = target;
   
-  // 老师本地动画
   document.getElementById('wheel').style.transform = 'rotate(' + wheelRotation + 'deg)';
-  
-  // 广播给所有学生端同步动画
   broadcastAction({ type: 'ANIM_WHEEL', rotation: wheelRotation });
   
   setTimeout(() => {
@@ -856,7 +875,7 @@ function spinWheel(){
     document.getElementById('topicResult').textContent = app.topic;
     document.getElementById('topicSelect').value = app.topic;
     updatePoolInfo();
-    broadcastState(); // 同步最终状态
+    broadcastState();
   }, 4300);
 }
 
@@ -882,12 +901,26 @@ function updatePoolInfo(){
   document.getElementById('poolInfo').textContent = label + ' · ' + app.topic + ': ' + pool.length + ' verbs available.';
 }
 
+// 老虎机处理逻辑
+function handleSlotClick() {
+  if (session.role === 'teacher') {
+    spinSlot();
+  } else if (session.role === 'student') {
+    if (!app.generated && conn) {
+      conn.send({ type: 'SPIN_SLOT' });
+    }
+  }
+}
+
 let slotTimer = null;
+let isSpinning = false; // 防连点锁
 function spinSlot(){
+  if (isSpinning) return;
   const bank = getVerbPool(app.topic, app.difficulty || 0);
   const slotEl = document.getElementById('slot');
   if (!bank.length) { slotEl.textContent = 'no verbs at this level'; return; }
   
+  isSpinning = true;
   const finalPick = bank[Math.floor(Math.random()*bank.length)].v;
   
   slotEl.classList.add('spinning');
@@ -909,7 +942,8 @@ function spinTick(bank, slotEl, ticks, total, finalPick){
     slotEl.classList.remove('spinning');
     document.getElementById('verbInput').value = finalPick;
     app.verb = finalPick;
-    broadcastState(); // 同步最终状态
+    isSpinning = false;
+    broadcastState();
   }
 }
 
