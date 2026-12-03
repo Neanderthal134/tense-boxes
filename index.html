@@ -87,7 +87,7 @@
   .timer-display.warning { color: var(--accent-red); border-color: var(--accent-red); animation: pulse 1s infinite; }
   @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.6; } }
 
-  /* === 老师配置 & 学生等待室 === */
+  /* === 老师配置 === */
   .teacher-grid { display: grid; grid-template-columns: 320px 1fr; gap: 30px; position: relative; z-index: 2; }
   @media (max-width: 760px) { .teacher-grid { grid-template-columns: 1fr; } }
 
@@ -99,20 +99,30 @@
     box-shadow: 0 8px 24px rgba(140, 92, 66, 0.2); border: 4px solid #fff;
   }
   .wheel::after { content:''; position:absolute; inset:38%; background:#fff; border-radius:50%; box-shadow: inset 0 2px 8px rgba(0,0,0,.1); }
+  .wheel-labels { position: absolute; inset: 0; pointer-events: none; }
+  .wheel-labels span { position: absolute; left: 50%; top: 50%; font-size: 11px; font-weight: 700; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.4); white-space: nowrap; letter-spacing: 0.5px; }
   .pointer { position: absolute; top: -16px; left: 50%; transform: translateX(-50%); font-size: 24px; color: var(--primary-dark); z-index: 3; }
+  .topic-result { text-align: center; font-weight: 700; font-size: 18px; color: var(--primary-dark); margin: 10px 0 16px; font-family: "Playfair Display", serif; }
 
   .slot { 
     background: #3D332F; color: #E8D5C4; border-radius: 12px; padding: 16px 20px; 
     font-family: "Courier New", monospace; font-size: 24px; font-weight: bold; text-align: center; 
     min-height: 64px; display: flex; align-items: center; justify-content: center; 
     box-shadow: inset 0 4px 12px rgba(0,0,0,0.5); border: 2px solid #5C4A43; margin-top: 10px;
-    letter-spacing: 1px; transition: transform 0.1s, filter 0.2s; user-select: none;
+    letter-spacing: 1px; cursor: pointer; transition: transform 0.1s, filter 0.2s; user-select: none;
   }
-  .slot.spinning { color: #D3A588; pointer-events: none; }
+  .slot:hover { filter: brightness(1.15); }
+  .slot:active { transform: scale(0.98); }
+  .slot.spinning { color: #D3A588; cursor: default; pointer-events: none; }
 
   .diff-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
   .diff-pill { padding: 6px 14px; border: 1.5px solid var(--border); background: #fff; color: var(--text-light); font-weight: 600; border-radius: 20px; cursor: pointer; font-size: 13px; transition: 0.2s; font-family: inherit; }
   .diff-pill.active { border-color: var(--primary); background: var(--primary); color: #fff; }
+  .pool-info { font-size: 13px; color: var(--text-light); margin-bottom: 12px; font-style: italic; }
+
+  .passive-toggle { display: flex; align-items: center; gap: 10px; margin: 16px 0; padding: 12px 16px; background: #F0EAE3; border-radius: 12px; border: 1px solid var(--border); }
+  .passive-toggle input { width: 18px; height: 18px; cursor: pointer; accent-color: var(--primary); }
+  .passive-toggle label { margin-bottom: 0; cursor: pointer; color: var(--primary-dark); }
 
   /* === 盲盒卡片 === */
   .box-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 20px; position: relative; z-index: 2; }
@@ -184,6 +194,10 @@
   .reveal-box b { color: var(--text-main); }
 
   /* === 老师审阅 === */
+  .box-status-list { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 20px; }
+  .status-pill { background: #fff; border: 1px solid var(--border); padding: 6px 12px; border-radius: 8px; font-size: 13px; }
+  .status-pill.claimed { border-color: var(--primary); background: #F0EAE3; }
+  
   .review-card { border: 1.5px solid var(--border); border-radius: 14px; padding: 16px; margin-bottom: 16px; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,0.02); }
   .review-card h4 { margin: 0 0 10px; font-size: 1.05rem; color: var(--primary-dark); font-family: "Playfair Display", serif; display: flex; justify-content: space-between; }
   .review-card .line { font-size: 14px; margin: 6px 0; color: var(--text-light); }
@@ -293,31 +307,11 @@
 
 <div class="panel hidden" id="teacherReviewPanel">
   <h2 style="margin-top:0;font-size:1.2rem;font-family:'Playfair Display',serif;">📝 Student Progress</h2>
-  <div id="boxStatusContainer" style="display:flex; flex-wrap:wrap; gap:10px; margin-bottom:20px;"></div>
+  <div id="boxStatusContainer" class="box-status-list"></div>
   <div id="teacherReview"></div>
 </div>
 
-<!-- ================= 学生等待室 ================= -->
-<div class="panel hidden" id="studentLobbyView" style="text-align:center; padding:60px 20px;">
-  <h2 style="font-family:'Playfair Display',serif; color:var(--primary-dark);">Waiting for Teacher...</h2>
-  <p class="hint" style="font-size:16px;">Room: <b id="lobbyRoomCode" style="color:var(--primary)"></b> · Name: <b id="lobbyStudentName" style="color:var(--primary)"></b></p>
-  
-  <div style="opacity: 0.3; pointer-events: none; margin-top:30px; display:flex; justify-content:center; gap:40px; flex-wrap:wrap;">
-    <div>
-      <div class="wheel-wrap" style="width:120px; height:120px; margin:0 auto;">
-        <div class="pointer" style="font-size:16px; top:-10px;">▼</div>
-        <div class="wheel"></div>
-      </div>
-    </div>
-    <div style="width:200px;">
-      <div class="slot" style="font-size:16px; min-height:44px;">???</div>
-    </div>
-  </div>
-  <p style="margin-top:30px; color:var(--text-light); font-style:italic;">The teacher is setting up the blind boxes. Please wait...</p>
-  <button class="ghost" onclick="leaveRoom()" style="margin-top:20px;">Leave Room</button>
-</div>
-
-<!-- ================= 学生答题界面 ================= -->
+<!-- ================= 学生界面 ================= -->
 <div class="panel hidden" id="studentView">
   <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px;">
     <h2 style="margin:0;font-size:1.2rem;font-family:'Playfair Display',serif;">Student: <span id="displayStudentName" style="color:var(--primary)"></span></h2>
@@ -716,7 +710,7 @@ function getVerbPool(topic, difficulty){
 }
 
 /* ================== 状态管理 ================== */
-const STORE_KEY = 'scienceTenseApp_room_v2';
+const STORE_KEY = 'scienceTenseApp_room_v3';
 
 let session = { role: null, room: null, name: null };
 let app = { roomCode: '', topic: 'Physics', difficulty: 1, allowPassive: false, verb: '', boxes: [], generated: false, timeLimit: 10, endTime: 0 };
@@ -770,20 +764,12 @@ function joinAsStudent() {
   app = saved;
   session = { role: 'student', room: code, name: name };
   
-  document.getElementById('lobbyRoomCode').textContent = code;
-  document.getElementById('lobbyStudentName').textContent = name;
   document.getElementById('displayStudentName').textContent = name;
-  
   document.getElementById('landingView').classList.add('hidden');
+  document.getElementById('studentView').classList.remove('hidden');
   
-  if (app.generated) {
-    document.getElementById('studentView').classList.remove('hidden');
-    renderStudent();
-    startTimerLoop();
-  } else {
-    document.getElementById('studentLobbyView').classList.remove('hidden');
-    startTimerLoop(); // 虽然没生成，但也可以保持时间监控（这里其实没时间）
-  }
+  renderStudent();
+  startTimerLoop();
 }
 
 function leaveRoom() {
@@ -793,7 +779,6 @@ function leaveRoom() {
   document.getElementById('teacherView').classList.add('hidden');
   document.getElementById('teacherReviewPanel').classList.add('hidden');
   document.getElementById('studentView').classList.add('hidden');
-  document.getElementById('studentLobbyView').classList.add('hidden');
   document.getElementById('landingView').classList.remove('hidden');
 }
 
@@ -1003,11 +988,11 @@ function generateRound(){
       correctVerbForm, correctCue, options,
       opened: false,
       student: {
-        owner: null,
+        owner: null, 
         verbInput: '', verbOk: false, stage1Error: false, verbHistory: [],
         cueSelected: '', cueOk: false, stage2Error: false, cueHistory: [],
         sentence: '', sentenceSubmitted: false, teacherVerdict: null, sentenceHistory: [],
-        completedTime: null
+        completedTime: null // 新增：记录老师判定通过的时间戳
       }
     };
   });
@@ -1120,7 +1105,7 @@ function markSentence(i, ok){
   box.student.sentenceSubmitted = ok ? true : false;
   if (ok) {
     box.student.completedTime = Date.now(); // 记录完成时间
-    firingBoxes.delete(i); // 允许在本地重新触发
+    firingBoxes.delete(i); // 允许本地重新触发
   }
   saveState();
   renderTeacherReview();
@@ -1143,10 +1128,13 @@ function renderStudent(){
   grid.innerHTML = '';
   app.boxes.forEach((box, i) => {
     const div = document.createElement('div');
+    
+    // 是否被老师判定通过
     const isRevealed = box.student.teacherVerdict === true;
+    // 是否被别人占据且未被公开
     const isLocked = box.student.owner && box.student.owner !== session.name && !isRevealed;
     
-    // 检查是否需要在当前端触发烟花 (3.5秒内)
+    // 计算是否在展示烟花的 3.5 秒窗口内
     let showFirework = false;
     if (isRevealed && box.student.completedTime) {
       if (Date.now() - box.student.completedTime < 3500) {
@@ -1167,7 +1155,7 @@ function renderStudent(){
       div.innerHTML = `<div class="blind"><span class="gift">🔒</span><b>Box ${i+1}</b><br><br>
         <span style="font-size:14px;color:#888;">Locked by ${esc(box.student.owner)}</span></div>`;
     } else if (isRevealed) {
-      // 答案公开区域
+      // 答案公开
       div.innerHTML = `<h3>Box ${i+1}: <span class="en">${box.tense.name}</span></h3>
         <div class="reveal-box">
           <h4>🎉 Revealed by ${esc(box.student.owner)}</h4>
@@ -1183,7 +1171,7 @@ function renderStudent(){
     }
     grid.appendChild(div);
 
-    // 触发烟花
+    // 如果当前端判断需要触发烟花，并且没有在放
     if (showFirework && !firingBoxes.has(i)) {
       firingBoxes.add(i);
       setTimeout(() => launchFullCardFirework(i), 60);
@@ -1303,7 +1291,7 @@ function launchFullCardFirework(i){
   setTimeout(() => {
     overlay.remove();
     firingBoxes.delete(i);
-    // 这里不再重置状态，由 renderStudent 动态判断
+    // 烟放完重新 render，移除 celebrating 状态
     if (session.role === 'student') renderStudent();
   }, DURATION);
 }
@@ -1376,16 +1364,7 @@ window.addEventListener('storage', e => {
   if (e.key === STORE_KEY) {
     const fresh = loadState();
     if (fresh) {
-      const wasGenerated = app.generated;
       app = fresh;
-      
-      // 如果老师刚刚生成了题目，学生等待室自动跳转
-      if (app.generated && !wasGenerated && session.role === 'student') {
-        document.getElementById('studentLobbyView').classList.add('hidden');
-        document.getElementById('studentView').classList.remove('hidden');
-        startTimerLoop();
-      }
-
       if (session.role === 'student') renderStudent();
       if (session.role === 'teacher') renderTeacherReview();
       startTimerLoop();
@@ -1393,10 +1372,9 @@ window.addEventListener('storage', e => {
   }
 });
 
-// 初始化
 const savedApp = loadState();
 if (savedApp && savedApp.roomCode) {
-  // 静默加载，等待用户输入房间号
+  // 静默加载
 }
 </script>
 </body>
