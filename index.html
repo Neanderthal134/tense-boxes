@@ -652,6 +652,17 @@ function getPP(verb){
   return irr ? irr[1] : addEd(verb.toLowerCase());
 }
 
+/* 辅助函数：判断主语是否为复数，以便正确匹配 is/are, has/have 等 */
+function checkPlural(subject) {
+  const s = subject.toLowerCase().trim();
+  // 简单的复数判断规则：以 s 结尾且不是特定单数词（如 species, glass, gas 等）
+  if (s.endsWith('s') && !s.endsWith('ss') && !s.endsWith('us') && !s.endsWith('is') && !s.endsWith('species')) {
+    return true;
+  }
+  return false;
+}
+
+/* 主动语态变位，接受 plural 参数 */
 function conjugateActive(verb, tenseKey, plural){
   const v = verb.toLowerCase().trim();
   const irr = IRREGULAR[v];
@@ -675,6 +686,7 @@ function conjugateActive(verb, tenseKey, plural){
   }
 }
 
+/* 被动语态变位，接受 plural 参数 */
 function conjugatePassive(verb, tenseKey, plural){
   const pp = getPP(verb);
   switch(tenseKey){
@@ -688,6 +700,32 @@ function conjugatePassive(verb, tenseKey, plural){
     case 'futurePerfect': return 'will have been ' + pp;
     default: return (plural ? 'are ' : 'is ') + pp;
   }
+}
+
+/* 核心生成函数：返回包含所有可能正确答案的数组 */
+function getCorrectVerbForms(verb, tenseKey, isPassive, plural) {
+  const v = verb.toLowerCase().trim();
+  const pp = getPP(verb);
+  const ans = [];
+  
+  if (tenseKey === 'simpleFuture') {
+    // 扩充 be going to 结构
+    if (!isPassive) {
+      ans.push('will ' + v);
+      ans.push((plural ? 'are' : 'is') + ' going to ' + v);
+    } else {
+      ans.push('will be ' + pp);
+      ans.push((plural ? 'are' : 'is') + ' going to be ' + pp);
+    }
+  } else {
+    // 其他时态沿用原逻辑
+    if (!isPassive) {
+      ans.push(conjugateActive(v, tenseKey, plural));
+    } else {
+      ans.push(conjugatePassive(v, tenseKey, plural));
+    }
+  }
+  return ans;
 }
 
 function randomItem(a){ return a[Math.floor(Math.random()*a.length)]; }
@@ -710,7 +748,7 @@ function getVerbPool(topic, difficulty){
 }
 
 /* ================== 状态管理 ================== */
-const STORE_KEY = 'scienceTenseApp_room_v3';
+const STORE_KEY = 'scienceTenseApp_room_v4';
 
 let session = { role: null, room: null, name: null };
 let app = { roomCode: '', topic: 'Physics', difficulty: 1, allowPassive: false, verb: '', boxes: [], generated: false, timeLimit: 10, endTime: 0 };
@@ -967,9 +1005,9 @@ function generateRound(){
       object = hasPatients ? patients[idx % patients.length] : null;
     }
 
-    const correctVerbForm = voice === 'passive'
-      ? conjugatePassive(verb, t.key, false)
-      : conjugateActive(verb, t.key, false);
+    const plural = checkPlural(subject);
+    // 获取所有可能的正确答案（数组）
+    const correctVerbForms = getCorrectVerbForms(verb, t.key, voice === 'passive', plural);
 
     const correctCue = randomItem(t.cues);
     const otherCues = [];
@@ -985,14 +1023,15 @@ function generateRound(){
     return {
       tense: { key: t.key, name: t.name },
       voice, subject, object, agent,
-      correctVerbForm, correctCue, options,
+      correctVerbForms, // 现在是数组
+      correctCue, options,
       opened: false,
       student: {
         owner: null, 
         verbInput: '', verbOk: false, stage1Error: false, verbHistory: [],
         cueSelected: '', cueOk: false, stage2Error: false, cueHistory: [],
         sentence: '', sentenceSubmitted: false, teacherVerdict: null, sentenceHistory: [],
-        completedTime: null // 新增：记录老师判定通过的时间戳
+        completedTime: null
       }
     };
   });
@@ -1060,7 +1099,7 @@ function renderTeacherReview(){
     html += '<div class="line">Subject: <b>' + esc(b.subject) + '</b>'
       + (b.agent ? ' · Agent: <b>' + esc(b.agent) + '</b>' : '')
       + (b.object ? ' · Object: <b>' + esc(b.object) + '</b>' : '') + '</div>';
-    html += '<div class="line">Correct verb form: <b>' + esc(b.correctVerbForm) + '</b> · Correct cue: <b>' + esc(b.correctCue) + '</b></div>';
+    html += '<div class="line">Correct verb forms: <b>' + esc(b.correctVerbForms.join(' / ')) + '</b> · Correct cue: <b>' + esc(b.correctCue) + '</b></div>';
 
     html += '<div class="history-block"><b>Stage 1</b><br>';
     if (s.verbHistory.length) s.verbHistory.forEach(h => { html += '<span class="wrong-item">' + esc(h.input) + '</span>'; });
@@ -1104,8 +1143,8 @@ function markSentence(i, ok){
   box.student.teacherVerdict = ok;
   box.student.sentenceSubmitted = ok ? true : false;
   if (ok) {
-    box.student.completedTime = Date.now(); // 记录完成时间
-    firingBoxes.delete(i); // 允许本地重新触发
+    box.student.completedTime = Date.now();
+    firingBoxes.delete(i);
   }
   saveState();
   renderTeacherReview();
@@ -1129,12 +1168,9 @@ function renderStudent(){
   app.boxes.forEach((box, i) => {
     const div = document.createElement('div');
     
-    // 是否被老师判定通过
     const isRevealed = box.student.teacherVerdict === true;
-    // 是否被别人占据且未被公开
     const isLocked = box.student.owner && box.student.owner !== session.name && !isRevealed;
     
-    // 计算是否在展示烟花的 3.5 秒窗口内
     let showFirework = false;
     if (isRevealed && box.student.completedTime) {
       if (Date.now() - box.student.completedTime < 3500) {
@@ -1155,11 +1191,10 @@ function renderStudent(){
       div.innerHTML = `<div class="blind"><span class="gift">🔒</span><b>Box ${i+1}</b><br><br>
         <span style="font-size:14px;color:#888;">Locked by ${esc(box.student.owner)}</span></div>`;
     } else if (isRevealed) {
-      // 答案公开
       div.innerHTML = `<h3>Box ${i+1}: <span class="en">${box.tense.name}</span></h3>
         <div class="reveal-box">
           <h4>🎉 Revealed by ${esc(box.student.owner)}</h4>
-          <p><b>Verb Form:</b> ${esc(box.correctVerbForm)}</p>
+          <p><b>Verb Form:</b> ${esc(box.correctVerbForms.join(' / '))}</p>
           <p><b>Time Cue:</b> ${esc(box.correctCue)}</p>
           <p><b>Sentence:</b> ${esc(box.student.sentence)}</p>
         </div>`;
@@ -1171,7 +1206,6 @@ function renderStudent(){
     }
     grid.appendChild(div);
 
-    // 如果当前端判断需要触发烟花，并且没有在放
     if (showFirework && !firingBoxes.has(i)) {
       firingBoxes.add(i);
       setTimeout(() => launchFullCardFirework(i), 60);
@@ -1291,7 +1325,6 @@ function launchFullCardFirework(i){
   setTimeout(() => {
     overlay.remove();
     firingBoxes.delete(i);
-    // 烟放完重新 render，移除 celebrating 状态
     if (session.role === 'student') renderStudent();
   }, DURATION);
 }
@@ -1324,7 +1357,8 @@ function submitStage1(i){
   const input = document.getElementById('verb-' + i);
   const val = input ? input.value.trim() : '';
   box.student.verbInput = val;
-  box.student.verbOk = norm(val) === norm(box.correctVerbForm);
+  // 检查是否匹配数组中的任意一个正确答案
+  box.student.verbOk = box.correctVerbForms.some(ans => norm(val) === norm(ans));
   box.student.stage1Error = !box.student.verbOk;
   if (!box.student.verbOk && val) box.student.verbHistory.push({ input: val, ts: Date.now() });
   saveState();
