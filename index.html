@@ -124,15 +124,29 @@
   .passive-toggle label { margin-bottom: 0; cursor: pointer; color: var(--primary-dark); }
 
   /* 盲盒数量 ↔ 时态范围 提示 */
-  .count-hint {
+ .count-hint {
     font-size: 12px; line-height: 1.75; color: var(--text-light); font-style: italic;
     background: #F0EAE3; border: 1px dashed var(--border); border-radius: 10px;
     padding: 10px 14px; margin-top: 12px; max-width: 620px;
   }
   .count-hint b { color: var(--primary-dark); font-style: normal; }
-  .count-hint .count-hint-now {
-    display: block; margin-top: 6px; font-style: normal; font-weight: 600;
+  .count-hint .ladder-title {
+    display: block; margin-bottom: 6px; font-style: normal; font-weight: 600;
     color: var(--primary-dark);
+  }
+  .count-hint .ladder-row {
+    display: block; padding: 2px 6px; margin-left: -6px; font-style: normal;
+    border-radius: 6px; transition: background 0.15s, color 0.15s;
+  }
+  .count-hint .ladder-row.current {
+    background: rgba(179, 125, 93, 0.16);
+    color: var(--primary-dark);
+    font-weight: 700;
+  }
+  .count-hint .count-hint-now {
+    display: block; margin-top: 8px; padding-top: 8px; font-style: normal; font-weight: 600;
+    color: var(--primary-dark);
+    border-top: 1px dashed var(--border);
   }
 
   /* 学生只读模式：除了老虎机，其他按钮禁用并变灰 */
@@ -387,6 +401,124 @@
 </div>
 
 <script>
+/* ============================================================
+   🔈 AUDIO ENGINE  (Web Audio API — no external files)
+   ============================================================ */
+let audioCtx = null;
+let audioUnlocked = false;
+
+function unlockAudio() {
+  try {
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      audioCtx = new AC();
+    }
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    audioUnlocked = true;
+  } catch (e) {
+    console.warn('Audio not available', e);
+  }
+}
+
+function audioReady() {
+  return audioCtx && audioUnlocked && audioCtx.state === 'running';
+}
+
+function tone(freq, dur, type='sine', gain=0.04, when=0) {
+  if (!audioReady()) return;
+  const t0 = audioCtx.currentTime + when;
+  const o = audioCtx.createOscillator();
+  const g = audioCtx.createGain();
+  o.type = type;
+  o.frequency.setValueAtTime(freq, t0);
+  g.gain.setValueAtTime(0.0001, t0);
+  g.gain.exponentialRampToValueAtTime(gain, t0 + 0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  o.connect(g).connect(audioCtx.destination);
+  o.start(t0);
+  o.stop(t0 + dur + 0.03);
+}
+
+function clickTick(freq=900, gain=0.03) {
+  tone(freq, 0.035, 'square', gain);
+}
+
+function noiseBurst(dur=0.28, gain=0.035) {
+  if (!audioReady()) return;
+  const rate = audioCtx.sampleRate;
+  const buffer = audioCtx.createBuffer(1, Math.floor(rate * dur), rate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < data.length; i++) {
+    data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / data.length, 2.2);
+  }
+  const src = audioCtx.createBufferSource();
+  src.buffer = buffer;
+  const filter = audioCtx.createBiquadFilter();
+  filter.type = 'bandpass';
+  filter.frequency.value = 1600;
+  filter.Q.value = 0.8;
+  const g = audioCtx.createGain();
+  g.gain.value = gain;
+  src.connect(filter).connect(g).connect(audioCtx.destination);
+  src.start();
+}
+
+/* --- 转盘音效：低频嗡鸣 + 周期咔哒 --- */
+let wheelSoundTimer = null;
+function playWheelSound() {
+  if (!audioReady()) return;
+  if (wheelSoundTimer) clearInterval(wheelSoundTimer);
+  let n = 0;
+  wheelSoundTimer = setInterval(() => {
+    n++;
+    const t = Math.min(n / 45, 1);
+    // 低频嗡鸣逐渐减弱
+    tone(160 + Math.random() * 40, 0.09, 'sawtooth', 0.018 * (1 - t * 0.5));
+    // 每 3 次一个更清脆的咔哒
+    if (n % 3 === 0) clickTick(500 + Math.random() * 300, 0.022);
+  }, 95);
+  setTimeout(() => {
+    clearInterval(wheelSoundTimer);
+    wheelSoundTimer = null;
+    // 停止时一个“落定”音
+    tone(320, 0.12, 'triangle', 0.04);
+    tone(480, 0.16, 'triangle', 0.035, 0.06);
+  }, 4300);
+}
+
+/* --- 老虎机滚动音效：每次 tick 一声 --- */
+function playSlotTick(step) {
+  clickTick(520 + Math.min(step, 28) * 14, 0.026);
+}
+
+/* --- 胜利音效：上行琶音 + 亮音 --- */
+function playVictory() {
+  if (!audioReady()) return;
+  const notes = [523.25, 659.25, 783.99, 1046.50]; // C5 E5 G5 C6
+  notes.forEach((f, k) => {
+    tone(f, 0.22, 'triangle', 0.05, k * 0.11);
+  });
+  tone(1567.98, 0.3, 'sine', 0.035, 0.48);
+}
+
+/* --- 审阅通过 / 小反馈音 --- */
+function playDing() {
+  if (!audioReady()) return;
+  tone(880, 0.1, 'sine', 0.05);
+  tone(1318.5, 0.16, 'sine', 0.04, 0.08);
+}
+
+/* --- 错误提示音 --- */
+function playBuzz() {
+  if (!audioReady()) return;
+  tone(180, 0.12, 'sawtooth', 0.045);
+  tone(140, 0.14, 'sawtooth', 0.04, 0.1);
+}
+
+/* ============================================================
+   DATA
+   ============================================================ */
 const TOPICS = ['Physics', 'Chemistry', 'Geography', 'Human Body', 'Plants & Animals'];
 
 const VERB_BANK = {
@@ -775,26 +907,32 @@ function getTenseKeysForCount(count){
 }
 function tenseByKey(k){ return TENSES.find(t => t.key === k); }
 
-const TENSE_LADDER_TEXT =
-  '<b>Tense range by box count:</b> ' +
-  '3 → Simple Present / Present Continuous / Simple Future · ' +
-  '4 → + Simple Past · ' +
-  '5 → + Present Perfect · ' +
-  '6 → + Past Perfect · ' +
-  '7 → + Past Continuous · ' +
-  '8 → + Future Continuous · ' +
-  '9 → + Future Perfect · ' +
-  '10 → + <i>would</i> (subjunctive) · ' +
-  '11 → + <i>would have</i> (past subjunctive) · ' +
-  '12 → + Present Perfect Continuous · ' +
-  '13 → + Past Perfect Continuous';
+const TENSE_LADDER = [
+  { n: 3,  text: 'Simple Present / Present Continuous / Simple Future' },
+  { n: 4,  text: '+ Simple Past' },
+  { n: 5,  text: '+ Present Perfect' },
+  { n: 6,  text: '+ Past Perfect' },
+  { n: 7,  text: '+ Past Continuous' },
+  { n: 8,  text: '+ Future Continuous' },
+  { n: 9,  text: '+ Future Perfect' },
+  { n: 10, text: '+ <i>would</i> (subjunctive)' },
+  { n: 11, text: '+ <i>would have</i> (past subjunctive)' },
+  { n: 12, text: '+ Present Perfect Continuous' },
+  { n: 13, text: '+ Past Perfect Continuous' }
+];
 
 function updateCountHint(count){
   const el = document.getElementById('countHint');
   if (!el) return;
   const n = clampBoxCount(count != null ? count : document.getElementById('boxCount').value);
+  const rows = TENSE_LADDER.map(item => {
+    const cur = item.n === n ? ' current' : '';
+    return '<span class="ladder-row' + cur + '">' + item.n + ' → ' + item.text + '</span>';
+  }).join('');
   const names = getTenseKeysForCount(n).map(k => tenseByKey(k).name);
-  el.innerHTML = TENSE_LADDER_TEXT +
+  el.innerHTML =
+    '<span class="ladder-title">Tense range by box count:</span>' +
+    rows +
     '<span class="count-hint-now">This round (' + n + ' boxes): ' + names.join(' · ') + '</span>';
 }
 
@@ -806,6 +944,10 @@ let timerInterval = null;
 let peer = null;
 let connections = []; 
 let conn = null; 
+
+/* 学生端用于去重播放胜利音效：记录每个 box 已播放的 completedTime */
+const victoryPlayed = {};
+let victoryInitDone = false;
 
 function switchRole(role) {
   document.getElementById('tabTeacher').classList.toggle('active', role === 'teacher');
@@ -821,6 +963,7 @@ function makeSafeId(input) {
 
 // ====== 老师端 ======
 function joinAsTeacher() {
+  unlockAudio(); // 点击即解锁音频
   const code = document.getElementById('teacherRoomCode').value.trim().toUpperCase();
   if (!code) { alert('Please enter a Room Code.'); return; }
   
@@ -893,7 +1036,6 @@ function joinAsTeacher() {
         box.student.teacherVerdict = null;
         broadcastState();
       } else if (data.type === 'SPIN_SLOT') {
-        // 收到学生转老虎机的请求
         if (!app.generated) {
           spinSlot();
         }
@@ -937,6 +1079,8 @@ function renderWheelLabels(){
 
 let wheelRotation = 0;
 function spinWheel(){
+  unlockAudio();
+  playWheelSound();
   const idx = Math.floor(Math.random() * TOPICS.length);
   const targetInSector = (idx * 72 + 36);
   const target = wheelRotation + 360 * 6 + ((360 - targetInSector) - (wheelRotation % 360) + 360) % 360;
@@ -979,16 +1123,18 @@ function updatePoolInfo(){
 // 老虎机处理逻辑
 function handleSlotClick() {
   if (session.role === 'teacher') {
+    unlockAudio();
     spinSlot();
   } else if (session.role === 'student') {
     if (!app.generated && conn) {
+      unlockAudio();
       conn.send({ type: 'SPIN_SLOT' });
     }
   }
 }
 
 let slotTimer = null;
-let isSpinning = false; // 防连点锁
+let isSpinning = false;
 function spinSlot(){
   if (isSpinning) return;
   const bank = getVerbPool(app.topic, app.difficulty || 0);
@@ -1007,6 +1153,7 @@ function spinSlot(){
 
 function spinTick(bank, slotEl, ticks, total, finalPick){
   ticks++;
+  playSlotTick(ticks); // 本地滚动音效
   if (ticks < total) {
     const rnd = bank[Math.floor(Math.random()*bank.length)];
     slotEl.textContent = rnd.v;
@@ -1018,6 +1165,9 @@ function spinTick(bank, slotEl, ticks, total, finalPick){
     document.getElementById('verbInput').value = finalPick;
     app.verb = finalPick;
     isSpinning = false;
+    // 落定提示音
+    tone(660, 0.1, 'triangle', 0.045);
+    tone(990, 0.14, 'triangle', 0.04, 0.07);
     broadcastState();
   }
 }
@@ -1035,6 +1185,7 @@ function initTeacherView() {
 }
 
 function generateRound(){
+  unlockAudio();
   const inputVerb = document.getElementById('verbInput').value.trim().toLowerCase();
   const topic = app.topic;
   let verb, verbEntry;
@@ -1111,6 +1262,11 @@ function generateRound(){
     };
   });
 
+  // 生成时给一个上扬音效
+  if (audioReady()) {
+    [440, 554, 659].forEach((f, k) => tone(f, 0.12, 'triangle', 0.04, k * 0.08));
+  }
+
   updateCountHint(count);
   broadcastState();
   startTimerLoop();
@@ -1128,10 +1284,12 @@ function resetRound() {
 }
 
 function markSentence(i, ok){
+  unlockAudio();
   const box = app.boxes[i];
   box.student.teacherVerdict = ok;
   box.student.sentenceSubmitted = ok ? true : false;
   if (ok) box.student.completedTime = Date.now();
+  if (ok) playDing(); else playBuzz();
   broadcastState();
 }
 
@@ -1220,6 +1378,7 @@ function renderTeacherReview(){
 
 // ====== 学生端 ======
 function joinAsStudent() {
+  unlockAudio(); // 学生加入时解锁音频
   const code = document.getElementById('studentRoomCode').value.trim().toUpperCase();
   const name = document.getElementById('studentName').value.trim();
   if (!code || !name) { alert('Please enter both Room Code and your Name.'); return; }
@@ -1243,7 +1402,6 @@ function joinAsStudent() {
       
       document.getElementById('landingView').classList.add('hidden');
       
-      // 学生连接后先看只读配置界面
       document.body.classList.add('student-mode');
       document.getElementById('studentLobbyBanner').classList.remove('hidden');
       document.getElementById('teacherView').classList.remove('hidden');
@@ -1253,8 +1411,15 @@ function joinAsStudent() {
 
     conn.on('data', (data) => {
       if (data.type === 'SYNC_STATE') {
+        const prevGenerated = app ? app.generated : false;
         app = data.data;
-        
+
+        // 重置时清空胜利去重记录
+        if (!app.generated) {
+          Object.keys(victoryPlayed).forEach(k => delete victoryPlayed[k]);
+          victoryInitDone = false;
+        }
+
         // 如果题目已生成，学生端切换到答题界面
         if (app.generated) {
           document.getElementById('teacherView').classList.add('hidden');
@@ -1272,17 +1437,20 @@ function joinAsStudent() {
         }
       } 
       else if (data.type === 'ANIM_WHEEL') {
-        // 学生端同步转盘动画
+        // 学生端同步转盘动画 + 音效
+        unlockAudio();
+        playWheelSound();
         document.getElementById('wheel').style.transform = 'rotate(' + data.rotation + 'deg)';
       } 
       else if (data.type === 'ANIM_SLOT') {
-        // 学生端同步老虎机动画
+        // 学生端同步老虎机动画 + 音效
         const slotEl = document.getElementById('slot');
         if (slotEl) {
           slotEl.classList.add('spinning');
           let localTimer = null;
           function tick(t) {
             t++;
+            playSlotTick(t);
             if (t < 28) {
               const rnd = data.bank[Math.floor(Math.random()*data.bank.length)];
               slotEl.textContent = rnd;
@@ -1291,6 +1459,8 @@ function joinAsStudent() {
             } else {
               slotEl.textContent = data.finalPick;
               slotEl.classList.remove('spinning');
+              tone(660, 0.1, 'triangle', 0.045);
+              tone(990, 0.14, 'triangle', 0.04, 0.07);
             }
           }
           tick(0);
@@ -1316,47 +1486,46 @@ function updateStudentReadOnlyUI() {
   document.getElementById('topicResult').textContent = app.topic || 'Physics';
   document.getElementById('topicSelect').value = app.topic || 'Physics';
   
-  // 确保老虎机显示当前动词
   const slotEl = document.getElementById('slot');
   slotEl.textContent = app.verb ? app.verb : 'Click to spin 🎰';
   document.getElementById('verbInput').value = app.verb || '';
   
-  // 更新池子信息
   const pool = getVerbPool(app.topic, app.difficulty || 0);
   const label = app.difficulty ? ('Level ' + app.difficulty) : 'All levels';
   document.getElementById('poolInfo').textContent = label + ' · ' + app.topic + ': ' + pool.length + ' verbs available.';
   
-  // 更新难度按钮的激活状态
   document.querySelectorAll('.diff-pill').forEach(b => b.classList.toggle('active', parseInt(b.dataset.d,10) === app.difficulty));
-  
-  // 更新被动开关状态
   document.getElementById('passiveToggle').checked = app.allowPassive;
   
-  // 同步盲盒数量 + 时态范围提示
   const bc = document.getElementById('boxCount');
   if (bc) bc.value = clampBoxCount(app.boxCount || 5);
   updateCountHint(app.boxCount || 5);
   
-  // 更新转盘上的文字
   renderWheelLabels();
 }
 
 // 学生端的操作直接发给老师
 function openBox(i){
+  unlockAudio();
   const box = app.boxes[i];
   if (box.student.owner && box.student.owner !== session.name) {
     alert("This box is locked by " + box.student.owner);
     return;
   }
   if (box.student.owner) return;
+  // 本地开盒“啵”音
+  tone(620, 0.1, 'sine', 0.05);
+  tone(880, 0.12, 'sine', 0.04, 0.06);
   conn.send({ type: 'CLAIM_BOX', boxIndex: i, student: session.name });
 }
 function pickCue(i, cue){
+  unlockAudio();
   const box = app.boxes[i];
   if (box.student.cueOk) return;
   conn.send({ type: 'SUBMIT_STAGE2', boxIndex: i, cue: cue });
 }
 function submitStage1(i){
+  unlockAudio();
   const box = app.boxes[i];
   const input = document.getElementById('verb-' + i);
   const val = input ? input.value.trim() : '';
@@ -1364,6 +1533,7 @@ function submitStage1(i){
   conn.send({ type: 'SUBMIT_STAGE1', boxIndex: i, val: val });
 }
 function submitStage3(i){
+  unlockAudio();
   const box = app.boxes[i];
   const input = document.getElementById('sentence-' + i);
   const newText = input ? input.value.trim() : '';
@@ -1384,6 +1554,16 @@ function renderStudent(){
   }
   info.innerHTML = 'Topic: <b>' + esc(app.topic) + '</b> · Verb: <b>' + esc(app.verb) + '</b>';
 
+  // 第一次拿到已生成的题时，把已完成的盒子“标记为已播放”，避免刚进房间就响
+  if (!victoryInitDone && app.generated) {
+    app.boxes.forEach((b, i) => {
+      if (b.student.teacherVerdict === true && b.student.completedTime) {
+        victoryPlayed[i] = b.student.completedTime;
+      }
+    });
+    victoryInitDone = true;
+  }
+
   grid.innerHTML = '';
   app.boxes.forEach((box, i) => {
     const div = document.createElement('div');
@@ -1391,8 +1571,14 @@ function renderStudent(){
     const isRevealed = box.student.teacherVerdict === true;
     const isLocked = box.student.owner && box.student.owner !== session.name && !isRevealed;
     
+    // 新完成的盒子：播胜利音效 + 烟花
     let showFirework = false;
     if (isRevealed && box.student.completedTime) {
+      if (victoryPlayed[i] !== box.student.completedTime) {
+        victoryPlayed[i] = box.student.completedTime;
+        unlockAudio();
+        playVictory();
+      }
       if (Date.now() - box.student.completedTime < 3500) showFirework = true;
     }
 
@@ -1507,6 +1693,7 @@ function launchFullCardFirework(i){
 
   function fireBurst(){
     if (Date.now() - startTime >= DURATION) return;
+    noiseBurst(0.22, 0.028); // 烟花爆裂音效
     const cx = 10 + Math.random() * 80;
     const cy = 10 + Math.random() * 80;
     const count = 26;
@@ -1570,6 +1757,8 @@ function leaveRoom() {
   if (peer) { peer.destroy(); peer = null; }
   connections = [];
   conn = null;
+  Object.keys(victoryPlayed).forEach(k => delete victoryPlayed[k]);
+  victoryInitDone = false;
   
   document.getElementById('timerDisplay').classList.add('hidden');
   document.getElementById('teacherView').classList.add('hidden');
