@@ -123,6 +123,18 @@
   .passive-toggle input { width: 18px; height: 18px; cursor: pointer; accent-color: var(--primary); }
   .passive-toggle label { margin-bottom: 0; cursor: pointer; color: var(--primary-dark); }
 
+  /* 盲盒数量 ↔ 时态范围 提示 */
+  .count-hint {
+    font-size: 12px; line-height: 1.75; color: var(--text-light); font-style: italic;
+    background: #F0EAE3; border: 1px dashed var(--border); border-radius: 10px;
+    padding: 10px 14px; margin-top: 12px; max-width: 620px;
+  }
+  .count-hint b { color: var(--primary-dark); font-style: normal; }
+  .count-hint .count-hint-now {
+    display: block; margin-top: 6px; font-style: normal; font-weight: 600;
+    color: var(--primary-dark);
+  }
+
   /* 学生只读模式：除了老虎机，其他按钮禁用并变灰 */
   body.student-mode #teacherView { pointer-events: auto; }
   body.student-mode #teacherView .teacher-only { display: none !important; }
@@ -341,13 +353,16 @@
       <h2 style="margin-top:26px;font-size:1.1rem;font-family:'Playfair Display',serif;">3 · Generate the round</h2>
       <div class="teacher-only" style="display:flex;gap:16px;flex-wrap:wrap;align-items:center;">
         <label style="margin-bottom:0;">Boxes:
-          <input type="number" id="boxCount" min="1" max="12" value="5" style="width:60px;margin-left:6px;">
+          <input type="number" id="boxCount" min="3" max="13" value="5" style="width:60px;margin-left:6px;" oninput="updateCountHint()">
         </label>
         <label style="margin-bottom:0;">Time limit (min):
           <input type="number" id="timeLimitInput" min="1" max="120" value="10" style="width:60px;margin-left:6px;">
         </label>
         <button onclick="generateRound()" style="padding:10px 20px;font-size:15px;">Generate Boxes →</button>
       </div>
+
+      <!-- 盲盒数量 ↔ 时态范围 小字提示 -->
+      <div class="count-hint" id="countHint"></div>
     </div>
   </div>
 </div>
@@ -651,10 +666,32 @@ const TENSES = [
   { key:'simpleFuture', name:'Simple Future', cues:['tomorrow','next week','soon','in the future','next month','in 2030','the day after tomorrow','next year','from now on','in ten years'] },
   { key:'futureContinuous', name:'Future Continuous', cues:['at 8 tomorrow','this time tomorrow','at noon next Monday','all day tomorrow','from 7 to 9 next week','tomorrow morning','next week at this time','at this moment tomorrow','during the concert tomorrow','all evening next Friday'] },
   { key:'futurePerfect', name:'Future Perfect', cues:['by tomorrow','by next week','by 2030','by the end of this year','by next year','before you arrive','by the time you come','by next month','by Friday','by the end of the month'] },
-  { key:'futurePerfectContinuous', name:'Future Perfect Continuous', cues:['for two hours by 2030','for ten years by 2030','for three weeks by next month','for a week by tomorrow','for two hours by the time you arrive','for five years by 2025','for a month by Friday','for a decade by next year','for six hours by midnight tomorrow','for two days by the end of the week'] }
+  { key:'futurePerfectContinuous', name:'Future Perfect Continuous', cues:['for two hours by 2030','for ten years by 2030','for three weeks by next month','for a week by tomorrow','for two hours by the time you arrive','for five years by 2025','for a month by Friday','for a decade by next year','for six hours by midnight tomorrow','for two days by the end of the week'] },
+  { key:'wouldBase', name:'Would (Subjunctive)', cues:['if I had more time','if the conditions were ideal','in that case','if we had better equipment','otherwise','if there were no friction','if the sample were pure','if the temperature were higher','if I were the scientist','if the material were stronger'] },
+  { key:'wouldHave', name:'Would Have (Past Subjunctive)', cues:['if we had known','if the experiment had worked','if they had arrived earlier','otherwise','if the sample had been pure','if the reaction had not stopped','if the conditions had been different','if she had studied harder','if the test had succeeded','if the temperature had been higher'] }
 ];
 
-const PASSIVE_OK = new Set(['simplePresent','presentContinuous','presentPerfect','simplePast','pastContinuous','pastPerfect','simpleFuture','futurePerfect']);
+/* === 盲盒数量 → 时态范围（顺序即解锁顺序） === */
+const TENSE_ORDER = [
+  'simplePresent',              // 3
+  'presentContinuous',          // 3
+  'simpleFuture',               // 3
+  'simplePast',                 // 4
+  'presentPerfect',             // 5
+  'pastPerfect',                // 6
+  'pastContinuous',             // 7
+  'futureContinuous',           // 8
+  'futurePerfect',              // 9
+  'wouldBase',                  // 10
+  'wouldHave',                  // 11
+  'presentPerfectContinuous',   // 12
+  'pastPerfectContinuous'       // 13
+];
+
+const MIN_BOXES = 3;
+const MAX_BOXES = 13;
+
+const PASSIVE_OK = new Set(['simplePresent','presentContinuous','presentPerfect','simplePast','pastContinuous','pastPerfect','simpleFuture','futurePerfect','wouldBase','wouldHave']);
 
 const IRREGULAR = {
   be:['was','been'], grow:['grew','grown'], freeze:['froze','frozen'], rise:['rose','risen'], fall:['fell','fallen'], sink:['sank','sunk'], blow:['blew','blown'], break:['broke','broken'], catch:['caught','caught'], come:['came','come'], do:['did','done'], drink:['drank','drunk'], drive:['drove','driven'], eat:['ate','eaten'], find:['found','found'], fly:['flew','flown'], get:['got','got'], give:['gave','given'], go:['went','gone'], hold:['held','held'], keep:['kept','kept'], know:['knew','known'], lead:['led','led'], leave:['left','left'], make:['made','made'], mean:['meant','meant'], meet:['met','met'], pay:['paid','paid'], put:['put','put'], read:['read','read'], run:['ran','run'], say:['said','said'], see:['saw','seen'], send:['sent','sent'], show:['showed','shown'], sit:['sat','sat'], sleep:['slept','slept'], speak:['spoke','spoken'], spend:['spent','spent'], split:['split','split'], spread:['spread','spread'], stand:['stood','stood'], take:['took','taken'], teach:['taught','taught'], tell:['told','told'], think:['thought','thought'], throw:['threw','thrown'], understand:['understood','understood'], wake:['woke','woken'], wear:['wore','worn'], write:['wrote','written'], light:['lit','lit'], hide:['hid','hidden'], bite:['bit','bitten'], begin:['began','begun'], become:['became','become'], bring:['brought','brought'], build:['built','built'], buy:['bought','bought'], choose:['chose','chosen']
@@ -684,6 +721,8 @@ function conjugateActive(verb, tenseKey, plural){
     case 'futureContinuous': return 'will be ' + ing;
     case 'futurePerfect': return 'will have ' + pp;
     case 'futurePerfectContinuous': return 'will have been ' + ing;
+    case 'wouldBase': return 'would ' + v;
+    case 'wouldHave': return 'would have ' + pp;
     default: return v;
   }
 }
@@ -699,6 +738,8 @@ function conjugatePassive(verb, tenseKey, plural){
     case 'pastPerfect': return 'had been ' + pp;
     case 'simpleFuture': return 'will be ' + pp;
     case 'futurePerfect': return 'will have been ' + pp;
+    case 'wouldBase': return 'would be ' + pp;
+    case 'wouldHave': return 'would have been ' + pp;
     default: return (plural ? 'are ' : 'is ') + pp;
   }
 }
@@ -723,8 +764,42 @@ function toSubject(patient){ const p = patient.trim(); return p.charAt(0).toUppe
 function findVerbEntry(verb){ const target = verb.toLowerCase(); for (const topic in VERB_BANK) { const found = VERB_BANK[topic].find(x => x.v.toLowerCase() === target); if (found) return found; } return null; }
 function getVerbPool(topic, difficulty){ const bank = VERB_BANK[topic] || []; if (!difficulty) return bank.slice(); return bank.filter(x => x.level === difficulty); }
 
+/* === 数量 ↔ 时态 === */
+function clampBoxCount(raw){
+  let n = parseInt(raw, 10);
+  if (isNaN(n)) n = 5;
+  return Math.max(MIN_BOXES, Math.min(MAX_BOXES, n));
+}
+function getTenseKeysForCount(count){
+  return TENSE_ORDER.slice(0, clampBoxCount(count));
+}
+function tenseByKey(k){ return TENSES.find(t => t.key === k); }
+
+const TENSE_LADDER_TEXT =
+  '<b>Tense range by box count:</b> ' +
+  '3 → Simple Present / Present Continuous / Simple Future · ' +
+  '4 → + Simple Past · ' +
+  '5 → + Present Perfect · ' +
+  '6 → + Past Perfect · ' +
+  '7 → + Past Continuous · ' +
+  '8 → + Future Continuous · ' +
+  '9 → + Future Perfect · ' +
+  '10 → + <i>would</i> (subjunctive) · ' +
+  '11 → + <i>would have</i> (past subjunctive) · ' +
+  '12 → + Present Perfect Continuous · ' +
+  '13 → + Past Perfect Continuous';
+
+function updateCountHint(count){
+  const el = document.getElementById('countHint');
+  if (!el) return;
+  const n = clampBoxCount(count != null ? count : document.getElementById('boxCount').value);
+  const names = getTenseKeysForCount(n).map(k => tenseByKey(k).name);
+  el.innerHTML = TENSE_LADDER_TEXT +
+    '<span class="count-hint-now">This round (' + n + ' boxes): ' + names.join(' · ') + '</span>';
+}
+
 let session = { role: null, room: null, name: null };
-let app = { roomCode: '', topic: 'Physics', difficulty: 1, allowPassive: false, verb: '', boxes: [], generated: false, timeLimit: 10, endTime: 0 };
+let app = { roomCode: '', topic: 'Physics', difficulty: 1, allowPassive: false, verb: '', boxes: [], generated: false, timeLimit: 10, endTime: 0, boxCount: 5 };
 let firingBoxes = new Set();
 let timerInterval = null;
 
@@ -762,7 +837,7 @@ function joinAsTeacher() {
     status.style.color = "var(--accent-green)";
 
     session = { role: 'teacher', room: code, name: 'Teacher' };
-    app = { roomCode: code, topic: 'Physics', difficulty: 1, allowPassive: false, verb: '', boxes: [], generated: false, timeLimit: 10, endTime: 0 };
+    app = { roomCode: code, topic: 'Physics', difficulty: 1, allowPassive: false, verb: '', boxes: [], generated: false, timeLimit: 10, endTime: 0, boxCount: 5 };
     
     document.getElementById('displayRoomCode').textContent = code;
     document.getElementById('dashTitle').textContent = "Teacher Dashboard";
@@ -956,6 +1031,7 @@ function initTeacherView() {
   document.querySelectorAll('.diff-pill').forEach(b => b.classList.toggle('active', parseInt(b.dataset.d,10) === app.difficulty));
   document.getElementById('passiveToggle').checked = app.allowPassive;
   updatePoolInfo();
+  updateCountHint();
 }
 
 function generateRound(){
@@ -975,12 +1051,15 @@ function generateRound(){
     verbEntry = pick;
   }
 
-  let count = parseInt(document.getElementById('boxCount').value, 10);
-  count = Math.max(1, Math.min(12, isNaN(count) ? 5 : count));
+  const count = clampBoxCount(document.getElementById('boxCount').value);
+  document.getElementById('boxCount').value = count;
+
   let timeLimit = parseInt(document.getElementById('timeLimitInput').value, 10);
   timeLimit = Math.max(1, Math.min(120, isNaN(timeLimit) ? 10 : timeLimit));
 
-  const chosen = shuffle(TENSES.slice()).slice(0, count);
+  // === 按盲盒数量限定时态范围 ===
+  const chosen = shuffle(getTenseKeysForCount(count)).map(tenseByKey);
+
   const agents = verbEntry.agents && verbEntry.agents.length ? verbEntry.agents : FALLBACK_AGENTS;
   const patients = verbEntry.patients || [];
   const hasPatients = patients.length > 0;
@@ -990,6 +1069,7 @@ function generateRound(){
   app.verb = verb;
   app.generated = true;
   app.timeLimit = timeLimit;
+  app.boxCount = count;
   app.endTime = Date.now() + timeLimit * 60000; 
   
   app.boxes = chosen.map((t, idx) => {
@@ -1031,6 +1111,7 @@ function generateRound(){
     };
   });
 
+  updateCountHint(count);
   broadcastState();
   startTimerLoop();
 }
@@ -1250,6 +1331,11 @@ function updateStudentReadOnlyUI() {
   
   // 更新被动开关状态
   document.getElementById('passiveToggle').checked = app.allowPassive;
+  
+  // 同步盲盒数量 + 时态范围提示
+  const bc = document.getElementById('boxCount');
+  if (bc) bc.value = clampBoxCount(app.boxCount || 5);
+  updateCountHint(app.boxCount || 5);
   
   // 更新转盘上的文字
   renderWheelLabels();
@@ -1503,6 +1589,7 @@ function leaveRoom() {
 // 初始化
 window.addEventListener('load', () => {
   switchRole('teacher');
+  updateCountHint();
 });
 </script>
 </body>
